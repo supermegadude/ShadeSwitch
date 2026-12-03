@@ -18,12 +18,15 @@ Quick Settings / notification shade is open on Samsung One UI, plus a companion 
 that it is running, pick a preset, tune each optimisation and measure the result on your own phone.
 
 - **Independent hook modules**, each switchable live with no reboot: media-wave sampling, a
-  media-wave frame-rate cap, album-art colour caching, panel blur radius and System UI animation speed.
+  media-wave frame-rate cap, album-art colour caching, panel blur radius and System UI animation style
+  (Native 1.0x, Snappy, Fast or System default), applied to both System UI's view animations and its
+  Compose Quick Settings panel.
 - **Probes that only measure** the shade (frame pacing, layout passes, tile refresh and tile-service
   binding, who keeps re-laying out the shade), attached only while profiling is on.
 - **Root tools (optional):** check System UI's AOT compile state and low-memory protection, and
   compile it with `speed` (with a one-tap revert).
-- **Basic mode** with five presets and a one-tap Quick Health Check. **Advanced mode** groups every
+- **Simple mode** with an animation-style picker, six presets, an animation & lag check and a one-tap
+  Quick Health Check. **Advanced mode** groups every
   item of the [seven-layer audit](#the-seven-layer-audit) into collapsible sections with search,
   per-section reset, a Hook Inspector, a before/after benchmark and exportable logs.
 
@@ -36,7 +39,7 @@ from other models are very welcome.
 | --- | --- |
 | [Samsung QS Lag Fix](https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix) (originally for UN1CA) | The original optimisation: raise `stepX` in Samsung's `MultiWaveAreaTrackRenderer` so the media wave samples fewer points per frame |
 | [cybr47/ShadeSwitch](https://github.com/cybr47/ShadeSwitch) by **cybr47** (direct upstream of this fork) | ShadeSwitch's base implementation: the move to libxposed API 102, One UI 9 colourful-wave support, CI and packaging |
-| This fork ([supermegadude/ShadeSwitch](https://github.com/supermegadude/ShadeSwitch)) | Rebuilt as independent hook modules; added the wave frame-rate cap, panel blur, animation speed and album-art colour optimisations, the seven-layer audit, root AOT tools, structural hook resolution for One UI 9 builds, profiling probes, the companion app (presets, Quick Health Check, benchmark, Hook Inspector, logs), and the research below |
+| This fork ([supermegadude/ShadeSwitch](https://github.com/supermegadude/ShadeSwitch)) | Rebuilt as independent hook modules; added the wave frame-rate cap, panel blur, animation style (views and Compose) and album-art colour optimisations, the seven-layer audit, root AOT tools, structural hook resolution for One UI 9 builds, profiling probes, the companion app (presets, Quick Health Check, benchmark, Hook Inspector, logs), and the research below |
 
 All three are Apache License 2.0. Upstream's [NOTICE](NOTICE) is kept unchanged, with this fork's
 modification notice added. The app's **About and credits** card links to all three.
@@ -84,8 +87,8 @@ code is labelled with its package). Check your own phone the same way.
 | --- | --- | --- | --- |
 | Colourful wave `onDraw`, mean / p95 | 182 / 499 µs | 104 / 178 µs | −43% / −64% |
 | Wave renderer draws in 8 s with Quick Settings open (120 Hz) | 1228 | 611 at 60 fps, 300 at 30 fps | −50% / −75% |
-| System UI animator duration scale (system setting 0.5) | 0.5 | 0.375 at 75% | −25% animation time |
-| Panel blur radius on expand | 250 | 125 (Ultra performance) | −50% |
+| Wi-Fi / Bluetooth long-press detail transition (phone-wide setting 0.5) | ~205 ms, ~21 animation steps | ~405 ms, ~46 steps (Native 1.0x) · ~305 ms (Snappy) · ~145 ms (Ultra Speed) | Samsung's full-length animation restored, or shortened by choice |
+| Panel blur radius on expand | 250 | 125 at 50% (measured in 1.1.0) | −50% |
 | Missed vsyncs on System UI's UI thread while the shade moves | 13.9% | 10.1–11.1% | fewer |
 | UI-thread frame interval p95 | 18.9 ms | 16.7 ms | −12% |
 | Whole pipeline (`gfxinfo` janky frames, 15 pulls) | 14.48% | 14.75% | within noise (no gain) |
@@ -116,7 +119,7 @@ details and evidence, is in the app (Advanced) and in `core/OptimizationCatalog.
 | 4 Views | Hardware layers | Not offered | — | — | The panel already reuses display lists; the media card redraws every frame, so a layer adds a pass |
 | 4 Views | Skipping measure / layout passes | Not offered | — | — | Leaves half-drawn or stuck panels |
 | 4 Views | Hiding footer / panel elements | Not offered | — | — | Changes the panel; QuickStar (Good Lock) does this safely |
-| 5 Animation | System UI animation speed (50–100%) | **Optimises** | Medium | Noticeable | Process-local: 75% turns the system's 0.5 scale into 0.375 for System UI only |
+| 5 Animation | Animation style: Native 1.0x / Snappy 0.75x / Fast 0.25–0.5x / System | **Optimises** | Medium | Noticeable | System UI only, both clocks (views and Compose). On a 0.5x phone, Native doubles the long-press detail transition back to Samsung's ~405 ms |
 | 5 Animation | Shade frame pacing | Measures | — | — | Missed vsyncs 13.9% → 10.1–11.1% (Stock vs Smooth) |
 | 6 Samsung | Good Lock / QuickStar / Theme Park | Status | — | — | Detected and shown, since they change the panel too |
 | 6 Samsung | Dynamic colour (Monet) caching | Not offered | — | — | Computed on wallpaper / theme change, not per pull |
@@ -138,25 +141,47 @@ can't read System UI's process files, so the Layer 7 tools use `su` only and ask
   invalidation globally.
 - `SecSeekBarObserver.onChanged` (the media seek bar position) runs about 12 times a second at about
   0.7 ms each; it updates the position and is left alone.
+- **One UI 9 has two animation clocks.** View animations use `ValueAnimator`'s duration scale, but the
+  Compose Quick Settings panel (tiles, the long-press Wi-Fi / Bluetooth detail scene) reads
+  `Settings.Global.animator_duration_scale` directly. 1.1.0 only changed the first, so it never
+  affected the Compose panel. 1.2.0 hooks both, inside System UI only.
+- **Why Wi-Fi and Bluetooth felt rushed:** with Developer options → Animator duration scale at 0.5x,
+  the detail transition ran in about 205 ms instead of Samsung's ~405 ms. It wasn't skipped. Native
+  1.0x restores the full length on System UI alone. The ~25–30 ms frame at the start is Samsung
+  composing the detail scene, and the Bluetooth list and scan already run off the main thread, so
+  there is nothing safe to defer.
+- **Tile icon morphs:** the Compose tile plays its animated icon (verified with Auto rotate's Lottie
+  morph, ~600 ms) when the panel is fully open. One UI 9's Bluetooth tile uses a static icon, so
+  there is no Bluetooth morph to restore, with or without ShadeSwitch.
 
 ## Features
-### Basic mode
+### Simple mode
 - **Status banner:** *Active*, *Partially active*, *System UI restart required* or *Not active*.
   It is built from the LSPosed framework (enabled, scope, whether System UI runs this build) and
   a report System UI sends after installing its hooks. On a rooted phone the banner offers to
   restart System UI when needed and asks first.
-- **Presets.** Each card lists what changes and the trade-off.
+- **Animation style:** Native 1.0x (Samsung's full length, even if the phone runs at 0.5x), Snappy
+  0.75x, Fast 0.35x or System default. Shows your phone-wide setting. Apps are never affected.
+- **Presets.** Each card has an icon, a tagline, three badges (animations, looks, battery), who it's
+  best for, and a details list of what changes and the trade-off.
 
 | Preset | Wave step (legacy / colourful) | Wave fps | Panel blur | Animations | Colour cache | Trade-off |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Zero visual loss** | 10 / 8 | Samsung's (every frame) | Samsung's | Samsung's | on | None visible |
-| **Balanced** (default) | 10 / 8 | 60 | Samsung's | Samsung's | on | On 120 Hz the wave moves at 60 fps; the panel still runs at full rate |
-| **Ultra performance** | 16 / 8 | 60 | 50% of Samsung's radius | 75% of the time | on | Less blur behind the panel, visibly quicker animations |
-| **Battery + smooth** | 20 / 8 | 30 | 25% | 85% | on | The wave moves less fluidly; busy wallpapers show through more |
-| **Stock / Off** | 2 / 2 (Samsung's) | Samsung's | Samsung's | Samsung's | off | Stock performance. Hooks stay loaded, so switching back needs no restart. |
+| ✨ **Flagship Silk** (recommended, default) | 10 / 8 | 60 | Samsung's | Native 1.0x | on | On a 0.5x phone, panel animations take Samsung's full time again |
+| ⚡ **Snappy & Smooth** | 10 / 8 | 60 | 75% | 0.75x | on | Slightly quicker than Samsung intended, slightly lighter blur |
+| 🚀 **Ultra Speed** | 16 / 8 | 60 | 25% | 0.35x | on | Very fast transitions can feel abrupt; wallpaper shows through more |
+| 🛡 **Zero Visual Loss** | 10 / 8 | Samsung's (every frame) | Samsung's | System default | on | None visible |
+| 🔋 **Battery Saver Smooth** | 20 / 8 | 30 | 25% | 0.75x | on | The wave moves less fluidly; wallpaper shows through more |
+| ↩ **Stock / Safe Mode** | 2 / 2 (Samsung's) | Samsung's | Samsung's | System default | off | Stock performance. Hooks stay loaded, so switching back needs no restart. |
 
-Coming from 1.0: settings saved from 1.0's *Maximum smoothness* now show as **Custom**, because the
-presets gained the wave cap and animation speed. Pick a preset again to update them.
+Coming from 1.1.0: *Balanced* is now **Flagship Silk** (`balanced` still works from adb). If your
+animations were left at Samsung's speed in 1.1.0, they stay on **System default** and the app shows
+**Custom** until you pick a preset or a style. 1.1.0's percentage setting (e.g. 75% of the system
+scale) is kept as Advanced → Animation style → *% of system*.
+
+- **Animation & lag check:** a 1-minute walkthrough (pull down Quick Settings, tap an animated tile,
+  long-press Wi-Fi or Bluetooth), a live readout of the timing System UI is using for views and for
+  the Compose panel, and **Compare with Stock / Restore my settings**.
 
 - **Run Quick Health Check:** pings System UI, times the round trip, confirms System UI runs
   this build with the app's current settings, and lists pass / warn / fail per layer (L1 media …
@@ -168,7 +193,7 @@ presets gained the wave cap and animation speed. Pick a preset again to update t
 ### Advanced mode
 Items are grouped by audit layer in collapsible sections (open state is remembered), with a search
 box (matches titles, descriptions and technical details), **Expand all / Collapse all**, **Reset all to
-Balanced** and a **Reset category to default** button per layer. Every item shows its kind, impact
+Flagship Silk** and a **Reset category to default** button per layer. Every item shows its kind, impact
 and visible-change badges, a plain description and a **Technical details** toggle with the evidence.
 Any change here switches the preset label to **Custom**. Picking a preset updates every control.
 
@@ -181,7 +206,7 @@ Any change here switches the preset label to **Custom**. Picking a preset update
 | Wave frame-rate cap | Samsung's, 60, 40, 30, 20 fps | One UI 9 colourful wave only. In-between frames replay the last recorded drawing; touch, scrolling and the panel keep the full refresh rate |
 | Panel blur radius | on / off, 0–100% in 5% steps | Scales the quick panel window blur radius from the next expansion. A radius of 0 (blur blocked, e.g. power saving) is left alone. |
 | Album-art colour cache | on / off | Reuses the extracted palette while the artwork bitmap is unchanged (weak, identity-keyed). Switching off clears the cache. |
-| Animation speed | 50–100% (stock 100) | Multiplies the animator duration scale inside System UI only; the global setting is untouched. 0 (animations off) stays 0 |
+| Animation style | System / Fixed length 25–100% of Samsung's design / % of system 50–100% | Replaces the animator duration scale inside System UI only, for view animations (`ValueAnimator.setDurationScale`) and the Compose panel (`Settings.Global.getFloat("animator_duration_scale")` as read by System UI). The global setting is never written. 0 (animations off) stays 0 |
 | AOT compile (root) | Check / Compile (speed) / Revert | Runs `cmd package compile -m speed` (or `speed-profile` to revert) for System UI after a confirmation, then offers a System UI restart |
 | Profiling probes | on / off | Attaches the measuring hooks; removes them when off |
 | Verbose logging | on / off, per module | Debug lines for the ticked modules (none ticked = all) |
@@ -266,8 +291,8 @@ To report a problem: Advanced → Logs → **Export**, plus the Quick Health Che
 ## Command line (adb)
 ```sh
 scripts/qs-bench.sh status             # same checklist as the app
-scripts/qs-bench.sh preset smooth      # stock | zero_loss | balanced | smooth | battery
-scripts/qs-bench.sh set blur_scale=50  # any config key, see the script header (wave_fps=30, anim_scale=75 …)
+scripts/qs-bench.sh preset silk        # silk | snappy | smooth (Ultra Speed) | zero_loss | battery | stock
+scripts/qs-bench.sh set blur_scale=50  # any config key, see the script header (wave_fps=30, anim_mode=fixed, anim_duration=75 …)
 scripts/qs-bench.sh logs
 scripts/qs-bench.sh reset              # clear counters and timings
 scripts/qs-bench.sh compare 20         # expand/collapse QS 20x with the module OFF then ON; System UI gfxinfo

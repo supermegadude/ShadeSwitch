@@ -47,6 +47,8 @@ public final class HookTargets {
     public static final String WAVE_RATE_VIEW = "wave-frame-rate-view";
     public static final String WAVE_RATE_SEEKBAR = "wave-frame-rate-seekbar";
     public static final String ANIM_SCALE = "animator-duration-scale";
+    /** Compose's animation clock: reads the global setting through Settings.Global.getFloat. */
+    public static final String ANIM_COMPOSE = "compose-duration-scale";
     public static final String LEGACY_DRAW = "legacy-wave-draw-profiler";
     public static final String COLORFUL_DRAW = "colorful-wave-draw-profiler";
     public static final String PROBE_SHADE_FRAMES = "probe-shade-frames";
@@ -68,7 +70,9 @@ public final class HookTargets {
     /** Hooks that change System UI behaviour (as opposed to measuring it). */
     public static final List<String> OPTIMIZATION_HOOKS = List.of(
             LEGACY_WAVE, COLORFUL_STYLE, COLORFUL_UPDATES, WAVE_RATE_VIEW, WAVE_RATE_SEEKBAR,
-            BLUR_RADIUS, MEDIA_COLOR_CACHE, ANIM_SCALE);
+            BLUR_RADIUS, MEDIA_COLOR_CACHE, ANIM_SCALE, ANIM_COMPOSE);
+    /** Hooks whose attachment means the animation timing can take effect. */
+    public static final List<String> ANIM_HOOKS = List.of(ANIM_SCALE, ANIM_COMPOSE);
     /** Hooks whose attachment means the wave frame-rate cap can take effect. */
     public static final List<String> WAVE_RATE_HOOKS = List.of(WAVE_RATE_VIEW, WAVE_RATE_SEEKBAR);
 
@@ -117,6 +121,12 @@ public final class HookTargets {
      */
     public static final String VALUE_ANIMATOR = "android.animation.ValueAnimator";
     public static final String SET_DURATION_SCALE = "setDurationScale";
+    /**
+     * Settings.Global key that Compose (androidx MotionDurationScaleImpl / getAnimationScaleFlowFor)
+     * reads with getFloat(ContentResolver, String, float) and observes. One UI 9's Quick Settings
+     * panel, tiles and the long-press detail scene are Compose, so they never see ValueAnimator's scale.
+     */
+    public static final String ANIMATOR_DURATION_SETTING = "animator_duration_scale";
 
     /**
      * Quick panel window blur. {@code getSemBlurInfoBuilder(int radius)} builds the SemBlurInfo for
@@ -224,7 +234,7 @@ public final class HookTargets {
     static {
         List<String> all = new ArrayList<>(List.of(
                 LEGACY_WAVE, COLORFUL_STYLE, COLORFUL_UPDATES, WAVE_RATE_VIEW, WAVE_RATE_SEEKBAR,
-                BLUR_RADIUS, MEDIA_COLOR_CACHE, ANIM_SCALE, PROBE_SHADE_FRAMES, PROBE_LAYOUT_REQUESTS, LEGACY_DRAW, COLORFUL_DRAW));
+                BLUR_RADIUS, MEDIA_COLOR_CACHE, ANIM_SCALE, ANIM_COMPOSE, PROBE_SHADE_FRAMES, PROBE_LAYOUT_REQUESTS, LEGACY_DRAW, COLORFUL_DRAW));
         for (Probe probe : METHOD_PROBES) all.add(probe.id);
         all.add(CONTEXT_CAPTURE);
         ALL = Collections.unmodifiableList(all);
@@ -235,7 +245,7 @@ public final class HookTargets {
             case LEGACY_WAVE, COLORFUL_STYLE, COLORFUL_UPDATES -> MOD_MEDIA_WAVE;
             case BLUR_RADIUS -> MOD_BLUR;
             case WAVE_RATE_VIEW, WAVE_RATE_SEEKBAR -> MOD_WAVE_RATE;
-            case ANIM_SCALE -> MOD_ANIMATION;
+            case ANIM_SCALE, ANIM_COMPOSE -> MOD_ANIMATION;
             case MEDIA_COLOR_CACHE, TIMING_COLOR_EXTRACT -> MOD_MEDIA_COLORS;
             case CONTEXT_CAPTURE -> MOD_CORE;
             default -> MOD_PROBES;
@@ -264,7 +274,8 @@ public final class HookTargets {
             case WAVE_RATE_VIEW -> "Colourful wave frame-rate cap (WaveView)";
             case WAVE_RATE_SEEKBAR -> "Colourful wave frame-rate cap (seekbar)";
             case PROBE_WAVE_SEEKBAR_DRAW -> "Wave seekbar draw (every redraw)";
-            case ANIM_SCALE -> "System UI animator duration scale";
+            case ANIM_SCALE -> "View animations (ValueAnimator duration scale)";
+            case ANIM_COMPOSE -> "Compose Quick Settings animations (animator_duration_scale read)";
             case PROBE_TILE_REFRESH -> "Tile state refresh (handleRefreshState)";
             case PROBE_TILE_BIND -> "Custom tile service bind/unbind";
             case MEDIA_COLOR_CACHE -> "Album-art colour extraction cache";
@@ -296,6 +307,7 @@ public final class HookTargets {
             case WAVE_RATE_VIEW -> simple(WAVE_VIEW.get(0)) + ".onDraw";
             case WAVE_RATE_SEEKBAR -> simple(WAVE_SEEKBAR_DRAWABLE.get(0)) + ".draw";
             case ANIM_SCALE -> "ValueAnimator." + SET_DURATION_SCALE;
+            case ANIM_COMPOSE -> "Settings.Global.getFloat(\"" + ANIMATOR_DURATION_SETTING + "\")";
             case MEDIA_COLOR_CACHE -> simple(MEDIA_COLOR_EXTRACTOR.get(0)) + "." + EXTRACT_COLORS_METHOD;
             case LEGACY_DRAW -> simple(LEGACY_DRAW_OWNER.get(0)) + ".draw";
             case COLORFUL_DRAW -> simple(COLORFUL_RENDERER.get(0)) + ".onDraw";

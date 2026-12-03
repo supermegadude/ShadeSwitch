@@ -156,17 +156,20 @@ public final class OptimizationCatalog {
 
             // ------------------------------------------------------------ Layer 5: animation
             new OptimizationModule("animation_speed", Layer.ANIMATION, Kind.OPTIMIZATION,
-                    "Faster System UI animations",
-                    "System UI's animations run in 50–100% of their normal time (multiplying your Animator duration scale). "
-                            + "Shorter animations mean less time spent animating; each frame costs the same.",
-                    "Hooks ValueAnimator.setDurationScale(float) in the System UI process only and multiplies the value "
-                            + "WindowManagerGlobal sets from the system setting. Changes apply live by re-sending the last system "
-                            + "value through the hook (a method call; no field is written). 0 (animations off) stays 0. Affects "
-                            + "ValueAnimator / ObjectAnimator and anything built on them that reads the scale; Compose "
-                            + "animations follow the global setting and are not changed.",
-                    "Effective scale is shown in the Hook Inspector. This is a perceived-speed change, not a per-frame saving.",
+                    "Animation style",
+                    "Choose how long System UI's animations last: Native (Samsung's full 1.0x length, even if Developer options "
+                            + "speeds the phone up), Snappy (0.75x), Fast (0.25–0.5x) or System default. Apps keep the phone-wide setting.",
+                    "Two clocks in the System UI process only. Views: ValueAnimator.setDurationScale(float) (hidden static) is "
+                            + "hooked and its argument replaced. Compose (One UI 9's Quick Settings panel, tiles, the long-press "
+                            + "Wi-Fi/Bluetooth detail scene): androidx reads Settings.Global.getFloat(resolver, \"animator_duration_scale\", 1f) "
+                            + "and observes that URI, so the value returned for that key is replaced. Live changes re-send the view "
+                            + "scale and notifyChange the setting URI; nothing is written. 0 (animations removed) stays 0. "
+                            + "Before 1.2.0 only the view clock was changed, so the Compose panel ignored this setting.",
+                    "S23U with the phone-wide scale at 0.5: Wi-Fi detail transition 207 ms and Bluetooth 235 ms (half of "
+                            + "Samsung's design); the auto-rotate tile's Lottie morph plays in full. Native restores 1.0x inside System UI.",
                     Impact.MEDIUM, Tradeoff.NOTICEABLE, false,
-                    List.of(ModuleConfig.KEY_ANIM_SCALE), List.of(HookTargets.ANIM_SCALE)),
+                    List.of(ModuleConfig.KEY_ANIM_MODE, ModuleConfig.KEY_ANIM_DURATION, ModuleConfig.KEY_ANIM_SCALE),
+                    HookTargets.ANIM_HOOKS),
             new OptimizationModule("expansion_probe", Layer.ANIMATION, Kind.MEASUREMENT,
                     "Shade frame pacing",
                     "Measures missed frames and frame intervals while the shade moves. Changes nothing.",
@@ -241,10 +244,10 @@ public final class OptimizationCatalog {
         return keys;
     }
 
-    /** {@code config} with {@code layer}'s settings back to the default preset (Balanced). */
+    /** {@code config} with {@code layer}'s settings back to the default preset (Flagship Silk). */
     public static ModuleConfig resetLayer(Layer layer, ModuleConfig config) {
         Map<String, Object> current = new LinkedHashMap<>(config.toMap());
-        Map<String, Object> defaults = Presets.apply(Presets.BALANCED, config).toMap();
+        Map<String, Object> defaults = Presets.apply(Presets.DEFAULT, config).toMap();
         for (String key : keys(layer)) current.put(key, defaults.get(key));
         return ModuleConfig.from(current);
     }

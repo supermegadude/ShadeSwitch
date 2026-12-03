@@ -175,14 +175,19 @@ public class ModuleConfigTest {
         assertEquals(ModuleConfig.DEFAULT_WAVE_FPS, ModuleConfig.DEFAULTS.waveFps);
         assertEquals(100, ModuleConfig.DEFAULTS.animScale);
         assertTrue(ModuleConfig.DEFAULTS.waveFpsActive());
-        assertFalse(ModuleConfig.DEFAULTS.animScaleActive());
+        // New installs: native 1.0x (fixed length) in System UI.
+        assertEquals(ModuleConfig.ANIM_FIXED, ModuleConfig.DEFAULTS.animMode);
+        assertEquals(100, ModuleConfig.DEFAULTS.animDuration);
+        assertTrue(ModuleConfig.DEFAULTS.animScaleActive());
+        assertFalse(ModuleConfig.builder().animSystem().build().animScaleActive());
+        assertFalse(ModuleConfig.builder().animMode(ModuleConfig.ANIM_RELATIVE).animScale(100).build().animScaleActive());
         // 0 = stock; other values clamp into 20..60
         assertEquals(0, ModuleConfig.builder().waveFps(-5).build().waveFps);
         assertEquals(20, ModuleConfig.builder().waveFps(3).build().waveFps);
         assertEquals(60, ModuleConfig.builder().waveFps(144).build().waveFps);
         assertFalse(ModuleConfig.builder().waveFps(0).build().waveFpsActive());
         assertEquals(50, ModuleConfig.builder().animScale(10).build().animScale);
-        assertTrue(ModuleConfig.builder().animScale(75).build().animScaleActive());
+        assertTrue(ModuleConfig.builder().animMode(ModuleConfig.ANIM_RELATIVE).animScale(75).build().animScaleActive());
         assertFalse(ModuleConfig.builder().animScale(75).enabled(false).build().animScaleActive());
         assertFalse(ModuleConfig.builder().waveFps(30).enabled(false).build().waveFpsActive());
         ModuleConfig parsed = ModuleConfig.from(java.util.Map.of(ModuleConfig.KEY_WAVE_FPS, "30", ModuleConfig.KEY_ANIM_SCALE, 80));
@@ -190,6 +195,35 @@ public class ModuleConfigTest {
         assertEquals(80, parsed.animScale);
         assertTrue(parsed.effectDiffersFrom(ModuleConfig.DEFAULTS));
         assertEquals(parsed, ModuleConfig.from(parsed.toMap()));
+    }
+
+    @Test
+    public void animationModesRoundTripAndValidate() {
+        ModuleConfig snappy = ModuleConfig.builder().animFixed(75).build();
+        assertEquals(snappy, ModuleConfig.from(snappy.toMap()));
+        assertEquals(ModuleConfig.MIN_ANIM_DURATION, ModuleConfig.builder().animDuration(1).build().animDuration);
+        assertEquals(ModuleConfig.MAX_ANIM_DURATION, ModuleConfig.builder().animDuration(500).build().animDuration);
+        assertEquals(ModuleConfig.ANIM_SYSTEM, ModuleConfig.builder().animMode("warp").build().animMode);
+        assertEquals("fixed", ModuleConfig.parseAssignment("anim_mode=fixed").value);
+        assertEquals(35, ModuleConfig.parseAssignment("anim_duration=35").value);
+        org.junit.Assert.assertThrows(IllegalArgumentException.class, () -> ModuleConfig.parseAssignment("anim_mode=warp"));
+        org.junit.Assert.assertThrows(IllegalArgumentException.class, () -> ModuleConfig.parseAssignment("anim_duration=10"));
+        assertTrue(snappy.effectDiffersFrom(ModuleConfig.DEFAULTS));
+    }
+
+    @Test
+    public void migratesOneOneZeroAnimationSettings() {
+        // 1.1.0 stored only anim_scale. Below 100 it meant "% of the system setting": keep that.
+        ModuleConfig faster = ModuleConfig.from(java.util.Map.of(ModuleConfig.KEY_ANIM_SCALE, 75));
+        assertEquals(ModuleConfig.ANIM_RELATIVE, faster.animMode);
+        assertEquals(75, faster.animScale);
+        assertTrue(faster.animScaleActive());
+        // 100 meant "off": stays off rather than silently switching to native.
+        ModuleConfig off = ModuleConfig.from(java.util.Map.of(ModuleConfig.KEY_ANIM_SCALE, 100));
+        assertEquals(ModuleConfig.ANIM_SYSTEM, off.animMode);
+        assertFalse(off.animScaleActive());
+        // Nothing saved yet: the new default.
+        assertEquals(ModuleConfig.ANIM_FIXED, ModuleConfig.from(java.util.Map.of()).animMode);
     }
 
     @Test

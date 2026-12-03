@@ -9,16 +9,62 @@ package com.samsung.music.qs.lagfix.core;
 /**
  * Animator duration scale inside System UI. Pure; unit-tested.
  *
- * <p>The system setting (Developer options → Animator duration scale, 1.0 by default) is multiplied
- * by the chosen percentage. 0 (animations off) and invalid values are passed through, so the module
- * never turns animations back on or produces a nonsensical scale.
+ * <p>The input is the phone-wide setting (Developer options → Animator duration scale, 1.0 by
+ * default; many people run 0.5). Modes:
+ * <ul>
+ *   <li>{@code system}: unchanged.</li>
+ *   <li>{@code fixed}: {@code anim_duration}% of Samsung's designed length, whatever the phone-wide
+ *       value is. 100 = native 1.0x (so a 0.5 phone gets full-length System UI animations back),
+ *       75 = snappy, 25–50 = fast.</li>
+ *   <li>{@code relative}: the 1.1.0 behaviour, {@code anim_scale}% of the phone-wide value.</li>
+ * </ul>
+ * 0 (animations off, also set by the accessibility "Remove animations" switch) and invalid values
+ * are always passed through, so the module never turns animations back on.
  */
 public final class AnimationPolicy {
     private AnimationPolicy() {}
 
-    public static float scale(float systemScale, int percent, boolean active) {
-        if (!active || !(systemScale > 0f) || Float.isInfinite(systemScale)) return systemScale;
-        int p = Math.max(ModuleConfig.MIN_ANIM_SCALE, Math.min(ModuleConfig.MAX_ANIM_SCALE, percent));
-        return systemScale * (p / 100f);
+    public static float scale(float systemScale, ModuleConfig config) {
+        if (config == null || !config.animScaleActive()) return systemScale;
+        if (!(systemScale > 0f) || Float.isInfinite(systemScale)) return systemScale;
+        return switch (config.animMode) {
+            case ModuleConfig.ANIM_FIXED -> clamp(config.animDuration,
+                    ModuleConfig.MIN_ANIM_DURATION, ModuleConfig.MAX_ANIM_DURATION) / 100f;
+            case ModuleConfig.ANIM_RELATIVE -> systemScale * (clamp(config.animScale,
+                    ModuleConfig.MIN_ANIM_SCALE, ModuleConfig.MAX_ANIM_SCALE) / 100f);
+            default -> systemScale;
+        };
+    }
+
+    /** Named style for the app: native, snappy, fast, system or custom. */
+    public enum Style { SYSTEM, NATIVE, SNAPPY, FAST, CUSTOM }
+
+    public static Style style(ModuleConfig config) {
+        if (!config.animScaleActive()) return Style.SYSTEM;
+        if (!ModuleConfig.ANIM_FIXED.equals(config.animMode)) return Style.CUSTOM;
+        int d = config.animDuration;
+        if (d == ModuleConfig.NATIVE_ANIM_DURATION) return Style.NATIVE;
+        if (d == ModuleConfig.SNAPPY_ANIM_DURATION) return Style.SNAPPY;
+        if (d <= 50) return Style.FAST;
+        return Style.CUSTOM;
+    }
+
+    /** Plain description for logs and the app: "system setting", "1.0x of Samsung's design", "75% of the system setting". */
+    public static String describe(ModuleConfig config) {
+        if (!config.animScaleActive()) return "system setting";
+        if (ModuleConfig.ANIM_FIXED.equals(config.animMode)) {
+            return multiplier(config.animDuration) + " of Samsung's design";
+        }
+        return config.animScale + "% of the system setting";
+    }
+
+    /** "1.0x", "0.75x", "0.35x". */
+    public static String multiplier(int percent) {
+        if (percent % 10 == 0) return String.format(java.util.Locale.ROOT, "%.1fx", percent / 100f);
+        return String.format(java.util.Locale.ROOT, "%.2fx", percent / 100f);
+    }
+
+    private static int clamp(int v, int min, int max) {
+        return Math.max(min, Math.min(max, v));
     }
 }

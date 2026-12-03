@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -36,7 +37,11 @@ public final class ModuleConfig {
     public static final String KEY_MEDIA_COLORS = "opt_media_colors";
     // Module: media wave frame rate cap (0 = every display frame, stock)
     public static final String KEY_WAVE_FPS = "wave_fps";
-    // Module: System UI animation duration scale (percent, 100 = stock)
+    // Module: System UI animation timing. anim_mode picks how; anim_duration / anim_scale are its values.
+    public static final String KEY_ANIM_MODE = "anim_mode";
+    /** Percent of Samsung's designed animation length, used when anim_mode is "fixed". */
+    public static final String KEY_ANIM_DURATION = "anim_duration";
+    /** Legacy (1.1.0): percent of the system setting, used only when anim_mode is "relative". */
     public static final String KEY_ANIM_SCALE = "anim_scale";
     // Diagnostics
     public static final String KEY_VERBOSE = "verbose_logging";
@@ -73,6 +78,20 @@ public final class ModuleConfig {
     public static final int MIN_ANIM_SCALE = 50;
     public static final int MAX_ANIM_SCALE = 100;
 
+    /** anim_mode: leave the phone-wide "Animator duration scale" alone. */
+    public static final String ANIM_SYSTEM = "system";
+    /** anim_mode: System UI uses anim_duration % of Samsung's design, whatever the phone-wide setting is. */
+    public static final String ANIM_FIXED = "fixed";
+    /** anim_mode: 1.1.0 behaviour, anim_scale % of the phone-wide setting. */
+    public static final String ANIM_RELATIVE = "relative";
+    public static final List<String> ANIM_MODES = List.of(ANIM_SYSTEM, ANIM_FIXED, ANIM_RELATIVE);
+    /** Percent of Samsung's designed animation length. 100 = native 1.0x. */
+    public static final int NATIVE_ANIM_DURATION = 100;
+    public static final int SNAPPY_ANIM_DURATION = 75;
+    public static final int FAST_ANIM_DURATION = 35;
+    public static final int MIN_ANIM_DURATION = 25;
+    public static final int MAX_ANIM_DURATION = 100;
+
     public static final ModuleConfig DEFAULTS = builder().build();
 
     public final boolean enabled;
@@ -84,6 +103,8 @@ public final class ModuleConfig {
     public final boolean mediaColors;
     public final int waveFps;
     public final int animScale;
+    public final String animMode;
+    public final int animDuration;
     public final boolean verbose;
     public final Set<String> verboseModules;
     public final boolean profiling;
@@ -100,6 +121,8 @@ public final class ModuleConfig {
         mediaColors = b.mediaColors;
         waveFps = b.waveFps <= 0 ? STOCK_WAVE_FPS : clamp(b.waveFps, MIN_WAVE_FPS, MAX_WAVE_FPS);
         animScale = clamp(b.animScale, MIN_ANIM_SCALE, MAX_ANIM_SCALE);
+        animMode = ANIM_MODES.contains(b.animMode) ? b.animMode : ANIM_SYSTEM;
+        animDuration = clamp(b.animDuration, MIN_ANIM_DURATION, MAX_ANIM_DURATION);
         verbose = b.verbose;
         verboseModules = Collections.unmodifiableSet(new LinkedHashSet<>(b.verboseModules));
         profiling = b.profiling;
@@ -122,6 +145,8 @@ public final class ModuleConfig {
         b.mediaColors = mediaColors;
         b.waveFps = waveFps;
         b.animScale = animScale;
+        b.animMode = animMode;
+        b.animDuration = animDuration;
         b.verbose = verbose;
         b.verboseModules = new LinkedHashSet<>(verboseModules);
         b.profiling = profiling;
@@ -151,9 +176,17 @@ public final class ModuleConfig {
         return enabled && waveFps != STOCK_WAVE_FPS;
     }
 
-    /** System UI animations run shorter than the system setting. */
+    /**
+     * System UI animation timing is changed: a fixed length (native, snappy, fast) or, for 1.1.0
+     * configs, a percentage of the phone-wide setting.
+     */
     public boolean animScaleActive() {
-        return enabled && animScale < MAX_ANIM_SCALE;
+        if (!enabled) return false;
+        return switch (animMode) {
+            case ANIM_FIXED -> true;
+            case ANIM_RELATIVE -> animScale < MAX_ANIM_SCALE;
+            default -> false;
+        };
     }
 
     /** Whether debug lines from {@code moduleId} should be recorded. */
@@ -168,7 +201,8 @@ public final class ModuleConfig {
                 || blurActive() != other.blurActive() || blurScale != other.blurScale
                 || mediaColorsActive() != other.mediaColorsActive()
                 || waveFpsActive() != other.waveFpsActive() || waveFps != other.waveFps
-                || animScaleActive() != other.animScaleActive() || animScale != other.animScale;
+                || animScaleActive() != other.animScaleActive() || animScale != other.animScale
+                || !animMode.equals(other.animMode) || animDuration != other.animDuration;
     }
 
     // ---------------------------------------------------------------- (de)serialisation
@@ -186,6 +220,14 @@ public final class ModuleConfig {
         b.mediaColors = bool(values.get(KEY_MEDIA_COLORS), b.mediaColors);
         b.waveFps = integer(values.get(KEY_WAVE_FPS), b.waveFps);
         b.animScale = integer(values.get(KEY_ANIM_SCALE), b.animScale);
+        b.animDuration = integer(values.get(KEY_ANIM_DURATION), b.animDuration);
+        Object mode = values.get(KEY_ANIM_MODE);
+        if (mode instanceof String m && ANIM_MODES.contains(m.trim())) {
+            b.animMode = m.trim();
+        } else if (values.containsKey(KEY_ANIM_SCALE)) {
+            // Saved by 1.1.0, which had no anim_mode: keep exactly what it did.
+            b.animMode = b.animScale < MAX_ANIM_SCALE ? ANIM_RELATIVE : ANIM_SYSTEM;
+        }
         b.verbose = bool(values.get(KEY_VERBOSE), b.verbose);
         b.verboseModules = csv(values.get(KEY_VERBOSE_MODULES));
         b.profiling = bool(values.get(KEY_PROFILING), b.profiling);
@@ -206,6 +248,8 @@ public final class ModuleConfig {
         map.put(KEY_MEDIA_COLORS, mediaColors);
         map.put(KEY_WAVE_FPS, waveFps);
         map.put(KEY_ANIM_SCALE, animScale);
+        map.put(KEY_ANIM_MODE, animMode);
+        map.put(KEY_ANIM_DURATION, animDuration);
         map.put(KEY_VERBOSE, verbose);
         map.put(KEY_VERBOSE_MODULES, String.join(",", verboseModules));
         map.put(KEY_PROFILING, profiling);
@@ -259,7 +303,7 @@ public final class ModuleConfig {
                 }
                 return new Assignment(key, parsed);
             }
-            case KEY_LEGACY_STEP, KEY_COLORFUL_STEP, KEY_BLUR_SCALE, KEY_ANIM_SCALE -> {
+            case KEY_LEGACY_STEP, KEY_COLORFUL_STEP, KEY_BLUR_SCALE, KEY_ANIM_SCALE, KEY_ANIM_DURATION -> {
                 int parsed;
                 try {
                     parsed = Integer.parseInt(value);
@@ -275,6 +319,12 @@ public final class ModuleConfig {
             case KEY_VERBOSE_MODULES -> {
                 return new Assignment(key, String.join(",", csv(value)));
             }
+            case KEY_ANIM_MODE -> {
+                if (!ANIM_MODES.contains(value)) {
+                    throw new IllegalArgumentException(key + " must be one of " + String.join(", ", ANIM_MODES));
+                }
+                return new Assignment(key, value);
+            }
             default -> throw new IllegalArgumentException("unknown key " + key);
         }
     }
@@ -285,6 +335,7 @@ public final class ModuleConfig {
             case KEY_COLORFUL_STEP -> new int[] {MIN_COLORFUL_STEP, MAX_COLORFUL_STEP};
             case KEY_BLUR_SCALE -> new int[] {MIN_BLUR_SCALE, MAX_BLUR_SCALE};
             case KEY_ANIM_SCALE -> new int[] {MIN_ANIM_SCALE, MAX_ANIM_SCALE};
+            case KEY_ANIM_DURATION -> new int[] {MIN_ANIM_DURATION, MAX_ANIM_DURATION};
             case KEY_WAVE_FPS -> new int[] {STOCK_WAVE_FPS, MAX_WAVE_FPS};
             default -> throw new IllegalArgumentException("no range for " + key);
         };
@@ -302,6 +353,9 @@ public final class ModuleConfig {
         boolean mediaColors = true;
         int waveFps = DEFAULT_WAVE_FPS;
         int animScale = DEFAULT_ANIM_SCALE;
+        /** New installs get Flagship Silk: Samsung's full-length animations. */
+        String animMode = ANIM_FIXED;
+        int animDuration = NATIVE_ANIM_DURATION;
         boolean verbose = false;
         Set<String> verboseModules = new LinkedHashSet<>();
         boolean profiling = false;
@@ -317,6 +371,12 @@ public final class ModuleConfig {
         public Builder mediaColors(boolean v) { mediaColors = v; return this; }
         public Builder waveFps(int v) { waveFps = v; return this; }
         public Builder animScale(int v) { animScale = v; return this; }
+        public Builder animMode(String v) { animMode = v; return this; }
+        public Builder animDuration(int v) { animDuration = v; return this; }
+        /** Fixed System UI animation length, percent of Samsung's design (100 = native 1.0x). */
+        public Builder animFixed(int percent) { animMode = ANIM_FIXED; animDuration = percent; animScale = DEFAULT_ANIM_SCALE; return this; }
+        /** Leave the phone-wide animation setting alone. */
+        public Builder animSystem() { animMode = ANIM_SYSTEM; animDuration = NATIVE_ANIM_DURATION; animScale = DEFAULT_ANIM_SCALE; return this; }
         public Builder verbose(boolean v) { verbose = v; return this; }
         public Builder verboseModules(Set<String> v) { verboseModules = new LinkedHashSet<>(v); return this; }
         public Builder profiling(boolean v) { profiling = v; return this; }
@@ -392,7 +452,8 @@ public final class ModuleConfig {
         return "enabled=" + enabled + " wave=" + mediaWave + "(" + legacyStep + "/" + colorfulStep + ")"
                 + " blur=" + blur + "(" + blurScale + "%) colors=" + mediaColors
                 + " waveFps=" + (waveFps == STOCK_WAVE_FPS ? "stock" : String.valueOf(waveFps))
-                + " anim=" + animScale + "%"
+                + " anim=" + animMode + (ANIM_FIXED.equals(animMode) ? "(" + animDuration + "%)"
+                        : ANIM_RELATIVE.equals(animMode) ? "(" + animScale + "% of system)" : "")
                 + " verbose=" + verbose + (verboseModules.isEmpty() ? "" : verboseModules)
                 + " profiling=" + profiling;
     }

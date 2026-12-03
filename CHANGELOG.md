@@ -1,8 +1,53 @@
 # Changelog
 
 All notable changes to this fork. Versions follow [Semantic Versioning](https://semver.org/).
-Internal `versionCode` keeps increasing across all builds (1.0.0 = 4, 1.0.1 = 5, 1.0.2 = 6, 1.1.0 = 7) so earlier
-test builds update in place.
+Internal `versionCode` keeps increasing across all builds (1.0.0 = 4, 1.0.1 = 5, 1.0.2 = 6, 1.1.0 = 7, 1.2.0 = 8)
+so earlier test builds update in place.
+
+## 1.2.0 — 2026-12-03
+Internal `versionCode` 8. Native-length Quick Settings animations, the Compose panel included, and a
+beginner-friendly Simple mode.
+
+### Why Wi-Fi and Bluetooth felt rushed
+- Long-pressing Wi-Fi or Bluetooth on One UI 9 opens a Compose scene (`SecQuickPanelScene` →
+  `SecPopupDetailScene`). With Developer options → Animator duration scale at 0.5x it ran in about
+  205 ms instead of Samsung's ~405 ms: halved, not skipped.
+- One UI 9's Compose panel reads `Settings.Global.animator_duration_scale` itself and never looks at
+  `ValueAnimator`, so 1.1.0's animation speed setting never reached it.
+- Tile icon morphs play when the panel is fully open (Auto rotate's Lottie morph checked, ~600 ms).
+  The Bluetooth tile icon is static in this firmware, so there is no Bluetooth morph to restore.
+
+### Animation style (`animation`)
+- New keys `anim_mode` (`system`, `fixed`, `relative`) and `anim_duration` (25–100% of Samsung's design).
+  **Native 1.0x** (fixed 100) gives System UI Samsung's full-length animations even on a 0.5x phone,
+  **Snappy** is 0.75x, **Fast** 0.35x (any 25–100% in Advanced), **System default** leaves it alone.
+  `relative` keeps 1.1.0's `anim_scale` (% of the phone-wide value).
+- A second hook covers the Compose clock: `Settings.Global.getFloat(…, "animator_duration_scale", …)`
+  inside System UI returns the chosen value. Live changes notify the setting's URI so Compose re-reads
+  it; nothing is written and apps are not affected.
+- S23 Ultra, phone-wide 0.5x, long-press detail transition: ~205 ms stock → **~405 ms Native**
+  (~46 animation steps instead of ~21), ~305 ms Snappy, ~145 ms Ultra Speed. Applied live, no restart.
+- Migration: a 1.1.0 config with `anim_scale` < 100 becomes `relative` at the same percentage;
+  100 (untouched) becomes `system`, so nothing changes until you pick a style or preset.
+
+### Presets
+- Six presets: **Flagship Silk** (recommended, new default: 1.1.0 Balanced + Native 1.0x),
+  **Snappy & Smooth** (new), **Ultra Speed** (was Ultra performance: 0.35x, blur 25%),
+  **Zero Visual Loss**, **Battery Saver Smooth** (0.75x) and **Stock / Safe Mode**.
+- `balanced` still works from adb and applies Flagship Silk. A 1.1.0 Balanced config shows as
+  **Custom** until you pick a preset, because its animations were left at the system setting.
+
+### App
+- Basic mode is now **Simple**: an Animation style picker that shows your phone-wide setting,
+  preset cards with icon, badges (animations, looks, battery), "best for" and a details list, and
+  an **Animation & lag check** with steps, a live readout of the view and Compose timing, and
+  **Compare with Stock / Restore my settings**.
+- Advanced → Layer 5: System / Fixed length / % of system with a duration slider; the Hook Inspector
+  and health check cover both animation hooks. Reset buttons go back to Flagship Silk.
+- `scripts/qs-bench.sh` and the adb provider accept `preset silk|snappy|…` and `anim_mode` / `anim_duration`.
+
+### Tests
+- 124 JVM tests (new: animation modes and migration, the six presets, styles per preset).
 
 ## 1.1.0 — 2026-12-03
 Internal `versionCode` 7. A seven-layer audit of what makes Quick Settings slow on One UI 9, with

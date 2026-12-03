@@ -127,3 +127,26 @@ the device (`debug.shadeswitch.dexscan=rescan`), the scan read 6 dex files, 40,0
 `com.android.systemui` classes in 192 ms, and resolved each contract to the same class the known
 name points to. The legacy and colourful `MultiWaveAreaTrackRenderer` were told apart by
 `waveStyles` / `setWaveStyles`.
+
+## Animation clocks and the long-press detail scene (S23 Ultra build above, 2026-12-03)
+Checked with ADB long-presses on the Wi-Fi and Bluetooth tiles, System UI's log and the device's
+SystemUI.apk dex. Phone-wide `animator_duration_scale` 0.5.
+
+- **Two clocks.** View animations take `ValueAnimator`'s duration scale (set by WindowManagerGlobal
+  through the hidden static `setDurationScale(float)`). The Compose Quick Settings panel reads
+  `Settings.Global.getFloat(ContentResolver, "animator_duration_scale", 1f)` and observes that URI;
+  it never consults `ValueAnimator`. 1.2.0 hooks both inside System UI (`AnimationModule`).
+- **Long-press detail.** `GridPanelLog` → `PopupDetailRequest(tileSpec=Wifi|BT)` →
+  `SceneTransitionLayoutState.startTransition(ChangeScene(SecQuickPanelScene → SecPopupDetailScene))`
+  → `QuickPanelViewModelImpl.setProgressToQuickPanel` steps → `finishTransition`.
+  Start → finish, 3 runs each: System default ~205 ms / ~21 steps; Native 1.0x ~405 ms / ~46 steps;
+  0.75x ~305 ms / 35 steps; 0.35x ~145 ms / 16 steps. Wi-Fi and Bluetooth match within a few ms.
+  One frame of ~25–30 ms while the detail scene is first composed is present in every mode and on stock.
+- **Tile icons.** `QuickTileKt.QuickTile` uses the animated `Icon.getDrawable` only when
+  `TileActionSnapshot.hasChanged` and `expansionFraction >= 1f`, otherwise `getInvisibleDrawable`.
+  Notifications and Quick Settings are split panels, so taps happen at full expansion. Auto rotate's
+  Lottie morph played fully (~600 ms, screen recording). `WifiTile` has `LottieIcon` / `AnimationIcon`
+  fields; the Bluetooth tile uses a static vector, so no Bluetooth morph exists in this firmware.
+- The legacy view tiles (`SecQSCommonTileView`, `QSIconViewImpl`) are present as hidden 0×0
+  `NoLabelTileView`s on this build; the visible tiles are Compose.
+- Bluetooth's device list and scanning run off System UI's main thread already.

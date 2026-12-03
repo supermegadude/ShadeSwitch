@@ -98,6 +98,6 @@ public class OptimizationCatalogTest {
         assertEquals(20, anim.waveFps);
         ModuleConfig all = custom;
         for (Layer layer : Layer.values()) all = OptimizationCatalog.resetLayer(layer, all);
-        assertEquals(Presets.BALANCED, Presets.match(all));
+        assertEquals(Presets.DEFAULT, Presets.match(all));
     }
 }

@@ -43,6 +43,7 @@ public class StatusEvaluatorTest {
         in.hooks.put(HookTargets.WAVE_RATE_VIEW, attached(0));
         in.hooks.put(HookTargets.WAVE_RATE_SEEKBAR, attached(40));
         in.hooks.put(HookTargets.ANIM_SCALE, attached(1));
+        in.hooks.put(HookTargets.ANIM_COMPOSE, attached(6));
         return in;
     }
 
@@ -57,7 +58,7 @@ public class StatusEvaluatorTest {
         assertTrue(has(v, StatusEvaluator.Result.PASS, "Intercepting"));
         assertTrue(has(v, StatusEvaluator.Result.PASS, "Media wave sampling"));
         assertTrue(has(v, StatusEvaluator.Result.INFO, "Panel blur radius: off"));
-        assertTrue(v.headline, v.headline.contains("Balanced"));
+        assertTrue(v.headline, v.headline.contains("Flagship Silk"));
     }
 
     @Test
@@ -276,11 +277,11 @@ public class StatusEvaluatorTest {
         StatusEvaluator.Input in = healthy();
         in.config = Presets.apply(Presets.SMOOTH, ModuleConfig.DEFAULTS);
         StatusEvaluator.Verdict v = StatusEvaluator.evaluate(in);
-        assertTrue(has(v, StatusEvaluator.Result.PASS, "L5 Animation speed"));
+        assertTrue(has(v, StatusEvaluator.Result.PASS, "L5 Animation timing"));
         assertTrue(has(v, StatusEvaluator.Result.PASS, "L1 Media wave frame rate"));
         in.config = Presets.apply(Presets.ZERO_LOSS, ModuleConfig.DEFAULTS);
         v = StatusEvaluator.evaluate(in);
-        assertTrue(has(v, StatusEvaluator.Result.INFO, "L5 Animation speed: off"));
+        assertTrue(has(v, StatusEvaluator.Result.INFO, "L5 Animation timing: off"));
         assertTrue(has(v, StatusEvaluator.Result.INFO, "L1 Media wave frame rate: off"));
     }
 }

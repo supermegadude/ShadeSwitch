@@ -285,8 +285,8 @@ public final class StatusEvaluator {
                     List.of(HookTargets.MEDIA_COLOR_CACHE));
             module(in, checks, "L2 Panel blur radius", config.blurActive(), config.enabled && config.blur,
                     List.of(HookTargets.BLUR_RADIUS));
-            module(in, checks, "L5 Animation speed", config.animScaleActive(), config.animScaleActive(),
-                    List.of(HookTargets.ANIM_SCALE));
+            module(in, checks, "L5 Animation timing", config.animScaleActive(), config.animScaleActive(),
+                    HookTargets.ANIM_HOOKS);
             long waveHits = 0;
             for (String id : HookTargets.WAVE_HOOKS) {
                 HookInfo hook = in.hooks.get(id);

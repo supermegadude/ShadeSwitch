@@ -77,7 +77,7 @@ public final class StatusProvider extends ContentProvider {
                 case Contract.METHOD_PRESET -> result("delivered", ConfigStore.get(context).applyPreset(arg));
                 case Contract.METHOD_RESET -> result("delivered", ConfigStore.get(context).resetCounters());
                 default -> throw new IllegalArgumentException("unknown method " + method
-                        + "; use status, logs, ping, reset, set --arg key=value or preset --arg balanced|smooth|battery|stock");
+                        + "; use status, logs, ping, reset, set --arg key=value or preset --arg silk|snappy|smooth|zero_loss|battery|stock");
             };
         } finally {
             Binder.restoreCallingIdentity(token);

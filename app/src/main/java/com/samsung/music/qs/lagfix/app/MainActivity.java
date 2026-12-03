@@ -21,6 +21,12 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
 import android.view.View;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -35,6 +41,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 import com.samsung.music.qs.lagfix.R;
+import com.samsung.music.qs.lagfix.core.AnimationPolicy;
 import com.samsung.music.qs.lagfix.core.Contract;
 import com.samsung.music.qs.lagfix.core.HookTargets;
 import com.samsung.music.qs.lagfix.core.ModuleConfig;
@@ -52,7 +59,8 @@ import java.util.function.UnaryOperator;
 import org.json.JSONObject;
 
 /**
- * Status banner plus two tiers: Basic (one-tap presets and a Quick Health Check) and Advanced
+ * Status banner plus two tiers: Simple (animation style, six presets, the animation & lag check and a
+ * Quick Health Check) and Advanced
  * (per-module controls synced with the presets, hook inspector, shade-timing benchmark, logs).
  */
 public final class MainActivity extends Activity {
@@ -63,6 +71,8 @@ public final class MainActivity extends Activity {
     private static final String KEY_ADVANCED = "advanced";
     private static final String KEY_BENCH_PHASE = "bench_phase";
     private static final String KEY_BENCH_RESTORE = "bench_restore";
+    /** Settings to go back to after "Compare with Stock" (JSON of ModuleConfig.toMap). */
+    private static final String KEY_COMPARE_RESTORE = "compare_restore";
 
     private enum Phase { IDLE, BASELINE, OPTIMIZED, DONE }
 
@@ -84,8 +94,13 @@ public final class MainActivity extends Activity {
     // Tabs
     private Button tabBasic, tabAdvanced;
     private LinearLayout basicPane, advancedPane;
-    // Basic
+    // Simple
     private final Map<String, LinearLayout> presetCards = new LinkedHashMap<>();
+    private final Map<AnimationPolicy.Style, LinearLayout> animOptions = new LinkedHashMap<>();
+    private TextView animStyleNote, checkReadout;
+    private Button compareButton;
+    /** Developer options → Animator duration scale, read by the app (NaN until read). */
+    private float phoneScale = Float.NaN;
     private TextView presetHeader;
     private TextView healthSummary;
     private LinearLayout healthList;
@@ -93,7 +108,9 @@ public final class MainActivity extends Activity {
     private TextView basicDevice;
     // Advanced
     private Switch master, waveSwitch, blurSwitch, colorsSwitch, verboseSwitch, profilingSwitch;
-    private SeekBar legacySeek, colorfulSeek, blurSeek, waveFpsSeek, animSeek;
+    private SeekBar legacySeek, colorfulSeek, blurSeek, waveFpsSeek, animSeek, animDurationSeek;
+    private Button animModeSystem, animModeFixed, animModeRelative;
+    private TextView animDurationLabel;
     private TextView legacyLabel, colorfulLabel, blurLabel, waveStatus, blurStatus, colorsStatus, advancedPreset;
     private TextView waveFpsLabel, waveFpsStatus, animLabel, animStatus, systemText, customizerText;
     private Button compileButton, revertButton, checkButton;
@@ -183,7 +200,7 @@ public final class MainActivity extends Activity {
     private void buildTabs(LinearLayout content) {
         LinearLayout row = v.row();
         ((LinearLayout.LayoutParams) row.getLayoutParams()).topMargin = v.dp(12);
-        tabBasic = v.button("Basic", x -> showAdvanced(false));
+        tabBasic = v.button("Simple", x -> showAdvanced(false));
         tabAdvanced = v.button("Advanced", x -> showAdvanced(true));
         row.addView(tabBasic);
         row.addView(tabAdvanced);
@@ -204,27 +221,36 @@ public final class MainActivity extends Activity {
         tab.setTextColor(getColor(selected ? R.color.accent : R.color.muted));
     }
 
-    // ---------------------------------------------------------------- Basic
+    // ---------------------------------------------------------------- Simple
+
+    /** One of the four animation styles offered in Simple mode. */
+    private record AnimChoice(AnimationPolicy.Style style, String title, String detail,
+                              UnaryOperator<ModuleConfig.Builder> change) {}
+
+    private static final List<AnimChoice> ANIM_CHOICES = List.of(
+            new AnimChoice(AnimationPolicy.Style.NATIVE, "Native  ·  1.0x",
+                    "Samsung's full-length animations, played out completely, even if Developer options speeds the phone up. Smoothest.",
+                    c -> c.animFixed(ModuleConfig.NATIVE_ANIM_DURATION)),
+            new AnimChoice(AnimationPolicy.Style.SNAPPY, "Snappy  ·  0.75x",
+                    "A quarter quicker than Samsung's design. Every frame still plays.",
+                    c -> c.animFixed(ModuleConfig.SNAPPY_ANIM_DURATION)),
+            new AnimChoice(AnimationPolicy.Style.FAST, "Fast  ·  0.35x",
+                    "Near-instant panels and pop-ups. Can feel abrupt.",
+                    c -> c.animFixed(ModuleConfig.FAST_ANIM_DURATION)),
+            new AnimChoice(AnimationPolicy.Style.SYSTEM, "System default",
+                    "Follow Developer options → Animator duration scale, like stock.",
+                    ModuleConfig.Builder::animSystem));
 
     private void buildBasic(LinearLayout pane) {
+        buildAnimationStyle(pane);
+
         presetHeader = v.title("Choose a preset");
-        presetHeader.setPadding(v.dp(4), v.dp(16), 0, 0);
+        presetHeader.setPadding(v.dp(4), v.dp(20), 0, 0);
         pane.addView(presetHeader);
-        pane.addView(v.muted("Applies instantly to System UI; no reboot. Fine-tune in Advanced."));
-        for (Presets.Preset preset : Presets.ALL) {
-            LinearLayout card = v.card(pane, preset.title);
-            card.addView(v.body(preset.summary));
-            StringBuilder bullets = new StringBuilder();
-            for (String change : preset.changes) bullets.append("✓  ").append(change).append('\n');
-            for (String tradeoff : preset.tradeoffs) bullets.append("–  ").append(tradeoff).append('\n');
-            TextView list = v.muted(bullets.toString().trim());
-            list.setPadding(0, v.dp(6), 0, 0);
-            card.addView(list);
-            card.setClickable(true);
-            card.setFocusable(true);
-            card.setOnClickListener(x -> applyPreset(preset.id));
-            presetCards.put(preset.id, card);
-        }
+        pane.addView(v.muted("Tap a card to apply it. Changes reach System UI instantly; no reboot. Fine-tune anything in Advanced."));
+        for (Presets.Preset preset : Presets.ALL) buildPresetCard(pane, preset);
+
+        buildLagCheck(pane);
 
         LinearLayout health = v.card(pane, "Quick Health Check");
         health.addView(v.muted("Checks that the module is enabled, loaded into System UI, talking to this app, and that each optimisation found its target on your firmware."));
@@ -243,13 +269,143 @@ public final class MainActivity extends Activity {
         buildAbout(pane);
     }
 
+    private void buildAnimationStyle(LinearLayout pane) {
+        LinearLayout card = v.card(pane, "Animation style");
+        card.addView(v.muted("How long Quick Settings animations take: opening the panel, tile icons, and the Wi-Fi and "
+                + "Bluetooth pop-ups. Only System UI changes; apps keep your phone's own setting."));
+        for (AnimChoice choice : ANIM_CHOICES) {
+            LinearLayout option = v.column();
+            option.setBackgroundResource(R.drawable.option_background);
+            option.setPadding(v.dp(14), v.dp(10), v.dp(14), v.dp(10));
+            ((LinearLayout.LayoutParams) option.getLayoutParams()).topMargin = v.dp(8);
+            TextView title = v.body(choice.title());
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            option.addView(title);
+            option.addView(v.muted(choice.detail()));
+            option.setClickable(true);
+            option.setFocusable(true);
+            option.setOnClickListener(x -> setAnimStyle(choice));
+            animOptions.put(choice.style(), option);
+            card.addView(option);
+        }
+        animStyleNote = v.muted("");
+        animStyleNote.setPadding(0, v.dp(8), 0, 0);
+        card.addView(animStyleNote);
+    }
+
+    private void buildPresetCard(LinearLayout pane, Presets.Preset preset) {
+        LinearLayout card = v.card(pane, null);
+        LinearLayout head = v.row();
+        ((LinearLayout.LayoutParams) head.getLayoutParams()).topMargin = 0;
+        TextView icon = v.text(preset.icon, 26);
+        icon.setLayoutParams(new LinearLayout.LayoutParams(v.dp(46), LinearLayout.LayoutParams.WRAP_CONTENT));
+        head.addView(icon);
+        LinearLayout titles = v.column();
+        titles.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        TextView title = v.text(preset.title, 17);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        titles.addView(title);
+        if (preset.id.equals(Presets.DEFAULT)) {
+            TextView tag = chip("Recommended");
+            tag.setTextColor(getColor(R.color.accent));
+            tag.setTypeface(Typeface.DEFAULT_BOLD);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.topMargin = v.dp(2);
+            tag.setLayoutParams(params);
+            titles.addView(tag);
+        }
+        head.addView(titles);
+        card.addView(head);
+
+        TextView summary = v.body(preset.summary);
+        summary.setPadding(0, v.dp(8), 0, 0);
+        card.addView(summary);
+
+        LinearLayout badges = v.row();
+        ((LinearLayout.LayoutParams) badges.getLayoutParams()).topMargin = v.dp(10);
+        badges.setGravity(android.view.Gravity.TOP);
+        for (int i = 0; i < preset.badges.size(); i++) {
+            Presets.Badge badge = preset.badges.get(i);
+            SpannableStringBuilder text = new SpannableStringBuilder(badge.label.toUpperCase(java.util.Locale.ROOT));
+            text.setSpan(new ForegroundColorSpan(getColor(R.color.muted)), 0, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            text.setSpan(new RelativeSizeSpan(0.85f), 0, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            int start = text.length() + 1;
+            text.append('\n').append(badge.value);
+            text.setSpan(new StyleSpan(Typeface.BOLD), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            TextView chip = chip("");
+            chip.setText(text);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+            if (i < preset.badges.size() - 1) params.rightMargin = v.dp(6);
+            chip.setLayoutParams(params);
+            badges.addView(chip);
+        }
+        card.addView(badges);
+
+        TextView bestFor = v.muted("Best for: " + preset.bestFor);
+        bestFor.setPadding(0, v.dp(8), 0, 0);
+        card.addView(bestFor);
+
+        StringBuilder bullets = new StringBuilder("What this does\n");
+        for (String change : preset.changes) bullets.append("✓  ").append(change).append('\n');
+        bullets.append("\nTrade-off\n");
+        for (String tradeoff : preset.tradeoffs) bullets.append("–  ").append(tradeoff).append('\n');
+        TextView details = v.muted(bullets.toString().trim());
+        details.setPadding(0, v.dp(6), 0, 0);
+        details.setVisibility(View.GONE);
+        Button more = v.button("Details ▾", null);
+        more.setOnClickListener(x -> {
+            boolean open = details.getVisibility() != View.VISIBLE;
+            details.setVisibility(open ? View.VISIBLE : View.GONE);
+            more.setText(open ? "Hide details ▴" : "Details ▾");
+        });
+        more.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
+        Button use = v.button("Use this preset", x -> applyPreset(preset.id));
+        use.setGravity(android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
+        v.buttons(card, more, use);
+        card.addView(details);
+
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setOnClickListener(x -> applyPreset(preset.id));
+        presetCards.put(preset.id, card);
+    }
+
+    private TextView chip(String text) {
+        TextView chip = v.text(text, 12);
+        chip.setBackgroundResource(R.drawable.chip);
+        chip.setPadding(v.dp(8), v.dp(5), v.dp(8), v.dp(5));
+        return chip;
+    }
+
+    private void buildLagCheck(LinearLayout pane) {
+        LinearLayout card = v.card(pane, "Animation & lag check");
+        card.addView(v.muted("See the difference in about a minute:"));
+        TextView steps = v.body("1.  Pull Quick Settings all the way down (swipe down twice).\n"
+                + "2.  Tap Auto rotate or Wi-Fi and watch the tile icon animate.\n"
+                + "3.  Long-press Wi-Fi or Bluetooth. The detail panel should slide open smoothly, then close it.\n"
+                + "4.  Tap Compare with Stock, repeat steps 1–3, then tap Restore my settings.");
+        steps.setPadding(0, v.dp(6), 0, 0);
+        card.addView(steps);
+        checkReadout = v.body("");
+        checkReadout.setPadding(0, v.dp(10), 0, 0);
+        card.addView(checkReadout);
+        compareButton = v.primary("Compare with Stock", x -> toggleCompare());
+        card.addView(compareButton);
+        TextView note = v.muted("Good to know: on One UI 9 the Bluetooth tile icon changes without an animation, with or "
+                + "without ShadeSwitch; that's Samsung's design. The Wi-Fi and Bluetooth pop-ups have one slower frame "
+                + "(about 25–30 ms on a Galaxy S23 Ultra) while Samsung builds the panel; that frame is the same on stock.");
+        note.setPadding(0, v.dp(8), 0, 0);
+        card.addView(note);
+    }
+
     /** Credits, on both tabs. Required by the upstream NOTICE ("About" section acknowledgement). */
     private void buildAbout(LinearLayout pane) {
         LinearLayout about = v.card(pane, "About and credits");
         about.addView(v.body("ShadeSwitch " + BuildConfig.VERSION_NAME + " is a modified fork of cybr47/ShadeSwitch, "
                 + "which builds on Samsung QS Lag Fix (Xposed-Modules-Repo/com.samsung.music.qs.lagfix). "
                 + "The original optimisation, raising the media wave's stepX in MultiWaveAreaTrackRenderer, comes from that project."));
-        about.addView(v.muted("Added in this fork: panel blur and album-art colour modules, structural hook resolution for "
+        about.addView(v.muted("Added in this fork: animation styles for System UI's view and Compose animations, panel blur and album-art colour modules, structural hook resolution for "
                 + "One UI 9 builds, profiling probes, presets, Quick Health Check, benchmark and Hook Inspector. "
                 + "Tested on a Galaxy S23 Ultra (One UI 9.0, Android 17). Apache License 2.0; see NOTICE."));
         about.addView(v.muted("Disclaimer: use at your own risk. Rooting, unlocking the bootloader and running Xposed "
@@ -300,7 +456,7 @@ public final class MainActivity extends Activity {
             }
         });
         top.addView(search);
-        v.buttons(top, v.button("Reset all to Balanced", x -> applyPreset(Presets.BALANCED)),
+        v.buttons(top, v.button("Reset all to " + Presets.title(Presets.DEFAULT), x -> applyPreset(Presets.DEFAULT)),
                 v.button("Expand all", x -> setAllLayers(true)), v.button("Collapse all", x -> setAllLayers(false)));
 
         for (OptimizationModule.Layer layer : OptimizationModule.Layer.values()) buildLayer(pane, layer);
@@ -398,6 +554,16 @@ public final class MainActivity extends Activity {
                 entry.addView(blurStatus);
             }
             case "animation_speed" -> {
+                animModeSystem = v.button("System", x -> edit(ModuleConfig.Builder::animSystem));
+                animModeFixed = v.button("Fixed length", x -> edit(c -> c.animMode(ModuleConfig.ANIM_FIXED)));
+                animModeRelative = v.button("% of system", x -> edit(c -> c.animMode(ModuleConfig.ANIM_RELATIVE)));
+                v.buttons(entry, animModeSystem, animModeFixed, animModeRelative);
+                animDurationLabel = v.body("");
+                entry.addView(animDurationLabel);
+                animDurationSeek = v.seek(entry, (ModuleConfig.MAX_ANIM_DURATION - ModuleConfig.MIN_ANIM_DURATION) / 5);
+                animDurationSeek.setOnSeekBarChangeListener(seekWriter(
+                        p -> animDurationLabel.setText(durationText(ModuleConfig.MIN_ANIM_DURATION + p * 5)),
+                        p -> c -> c.animDuration(ModuleConfig.MIN_ANIM_DURATION + p * 5)));
                 animLabel = v.body("");
                 entry.addView(animLabel);
                 animSeek = v.seek(entry, (ModuleConfig.MAX_ANIM_SCALE - ModuleConfig.MIN_ANIM_SCALE) / 5);
@@ -476,7 +642,7 @@ public final class MainActivity extends Activity {
         lastConfig = next;
         renderControls(next);
         io(() -> store.apply(next));
-        toast(layer.title + ": back to Balanced");
+        toast(layer.title + ": back to " + Presets.title(Presets.DEFAULT));
     }
 
     // ---------------------------------------------------------------- Layer 7 root tools
@@ -597,7 +763,9 @@ public final class MainActivity extends Activity {
             StatusEvaluator.Verdict verdict = StatusEvaluator.evaluate(input);
             String device = Diagnostics.deviceInfo(this, report, fw);
             List<String> customizers = input.samsungCustomizers;
+            float scale = Settings.Global.getFloat(getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, Float.NaN);
             main.post(() -> {
+                phoneScale = scale;
                 render(fw, report, config, verdict, device);
                 if (customizerText != null) customizerText.setText(customizers.isEmpty()
                         ? "None of QuickStar, Theme Park or Good Lock is installed."
@@ -625,7 +793,8 @@ public final class MainActivity extends Activity {
         blurStatus.setText(moduleStatus(report, List.of(HookTargets.BLUR_RADIUS)) + extraLine(report, "Panel blur"));
         colorsStatus.setText(moduleStatus(report, List.of(HookTargets.MEDIA_COLOR_CACHE)) + extraLine(report, "Album-art"));
         waveFpsStatus.setText(moduleStatus(report, HookTargets.WAVE_RATE_HOOKS) + extraLine(report, "Wave frame rate"));
-        animStatus.setText(moduleStatus(report, List.of(HookTargets.ANIM_SCALE)) + extraLine(report, "Animation duration"));
+        animStatus.setText(moduleStatus(report, HookTargets.ANIM_HOOKS) + extraLine(report, "Animation duration"));
+        checkReadout.setText(animationReadout(report));
         shadeText.setText(Diagnostics.shadeText(report));
         timingsText.setText(Diagnostics.timingsText(report));
         renderBench(report);
@@ -671,8 +840,10 @@ public final class MainActivity extends Activity {
             entry.getValue().setBackgroundResource(entry.getKey().equals(preset)
                     ? R.drawable.card_selected : R.drawable.card_background);
         }
+        renderAnimationStyle(config);
+        compareButton.setText(comparing() ? "Restore my settings" : "Compare with Stock");
         advancedPreset.setText("Preset: " + Presets.title(preset)
-                + (Presets.CUSTOM.equals(preset) ? " (your own mix; pick a preset in Basic to replace it)" : ""));
+                + (Presets.CUSTOM.equals(preset) ? " (your own mix; pick a preset in Simple to replace it)" : ""));
 
         binding = true;
         master.setChecked(config.enabled);
@@ -686,13 +857,15 @@ public final class MainActivity extends Activity {
         blurSeek.setProgress(config.blurScale / 5);
         waveFpsSeek.setProgress(waveFpsIndex(config.waveFps));
         animSeek.setProgress((config.animScale - ModuleConfig.MIN_ANIM_SCALE) / 5);
+        animDurationSeek.setProgress((config.animDuration - ModuleConfig.MIN_ANIM_DURATION) / 5);
         for (Map.Entry<String, CheckBox> entry : logModules.entrySet()) {
             entry.getValue().setChecked(config.verboseModules.contains(entry.getKey()));
             entry.getValue().setEnabled(config.verbose);
         }
         binding = false;
 
-        for (View control : List.of(waveSwitch, blurSwitch, colorsSwitch, legacySeek, colorfulSeek, blurSeek, waveFpsSeek, animSeek)) {
+        for (View control : List.of(waveSwitch, blurSwitch, colorsSwitch, legacySeek, colorfulSeek, blurSeek, waveFpsSeek, animSeek,
+                animDurationSeek, animModeSystem, animModeFixed, animModeRelative)) {
             control.setEnabled(config.enabled);
         }
         legacySeek.setEnabled(config.enabled && config.mediaWave);
@@ -703,6 +876,67 @@ public final class MainActivity extends Activity {
         blurLabel.setText(blurText(config.blurScale));
         waveFpsLabel.setText(waveFpsText(config.waveFps));
         animLabel.setText(animText(config.animScale));
+        animDurationLabel.setText(durationText(config.animDuration));
+        boolean fixed = ModuleConfig.ANIM_FIXED.equals(config.animMode);
+        boolean relative = ModuleConfig.ANIM_RELATIVE.equals(config.animMode);
+        animDurationLabel.setVisibility(fixed ? View.VISIBLE : View.GONE);
+        animDurationSeek.setVisibility(fixed ? View.VISIBLE : View.GONE);
+        animLabel.setVisibility(relative ? View.VISIBLE : View.GONE);
+        animSeek.setVisibility(relative ? View.VISIBLE : View.GONE);
+        styleChoice(animModeSystem, !fixed && !relative);
+        styleChoice(animModeFixed, fixed);
+        styleChoice(animModeRelative, relative);
+    }
+
+    private void styleChoice(Button button, boolean selected) {
+        button.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        button.setBackgroundResource(selected ? R.drawable.option_selected : R.drawable.option_background);
+        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) button.getLayoutParams();
+        params.rightMargin = v.dp(4);
+    }
+
+    private void renderAnimationStyle(ModuleConfig config) {
+        AnimationPolicy.Style style = config.enabled ? AnimationPolicy.style(config) : AnimationPolicy.Style.SYSTEM;
+        for (Map.Entry<AnimationPolicy.Style, LinearLayout> entry : animOptions.entrySet()) {
+            entry.getValue().setBackgroundResource(entry.getKey() == style
+                    ? R.drawable.option_selected : R.drawable.option_background);
+        }
+        StringBuilder note = new StringBuilder();
+        if (!Float.isNaN(phoneScale)) {
+            note.append("Your phone-wide setting (Developer options → Animator duration scale): ")
+                    .append(scaleText(phoneScale)).append('.');
+            if (style == AnimationPolicy.Style.SYSTEM && phoneScale > 0 && phoneScale < 1) {
+                note.append(" Quick Settings animations play at ").append(Math.round(phoneScale * 100))
+                        .append("% of Samsung's length, which can look rushed. Native restores the full length.");
+            } else if (phoneScale == 0) {
+                note.append(" Animations are off phone-wide, so ShadeSwitch leaves them off.");
+            }
+        }
+        if (!config.enabled) {
+            note.append(note.length() > 0 ? "\n" : "").append("ShadeSwitch is off (Stock / Safe Mode). Picking a style turns it back on.");
+        } else if (style == AnimationPolicy.Style.CUSTOM) {
+            note.append(note.length() > 0 ? "\n" : "").append("Custom timing from Advanced: ")
+                    .append(AnimationPolicy.describe(config)).append('.');
+        }
+        animStyleNote.setText(note);
+    }
+
+    private static String scaleText(float scale) {
+        return String.format(java.util.Locale.US, scale == Math.round(scale * 10) / 10f ? "%.1fx" : "%.2fx", scale);
+    }
+
+    /** What System UI reports for both animation clocks, for the lag check card. */
+    private String animationReadout(StatusStore.Report report) {
+        JSONObject anim = report == null ? null : report.extras(HookTargets.MOD_ANIMATION);
+        if (anim == null) return "Live timing: waiting for System UI (is the module enabled and System UI restarted?)";
+        double phone = anim.optDouble("system_scale", -1);
+        double views = anim.optDouble("effective_scale", -1);
+        double compose = anim.optDouble("compose_scale", -1);
+        StringBuilder sb = new StringBuilder("Live timing in System UI\n");
+        sb.append("•  Phone-wide setting: ").append(phone >= 0 ? scaleText((float) phone) : "unknown").append('\n');
+        sb.append("•  Panel views: ").append(views >= 0 ? scaleText((float) views) : "unknown").append('\n');
+        sb.append("•  Compose panel and tiles: ").append(compose >= 0 ? scaleText((float) compose) : "pull down Quick Settings once");
+        return sb.toString();
     }
 
     private static int waveFpsIndex(int fps) {
@@ -718,6 +952,11 @@ public final class MainActivity extends Activity {
     private static String waveFpsText(int fps) {
         return fps <= 0 ? "Wave redraws: every display frame (stock)"
                 : "Wave redraws: at most " + fps + " fps  (on 120 Hz: every " + Math.max(1, Math.round(120f / fps)) + " frames)";
+    }
+
+    private static String durationText(int percent) {
+        return "Animation length: " + AnimationPolicy.multiplier(percent) + " of Samsung's design"
+                + (percent >= ModuleConfig.NATIVE_ANIM_DURATION ? " (native)" : "");
     }
 
     private static String animText(int percent) {
@@ -772,18 +1011,49 @@ public final class MainActivity extends Activity {
     /** Advanced edit: applied on top of the latest config; the preset indicator follows. */
     private void edit(UnaryOperator<ModuleConfig.Builder> change) {
         if (binding) return;
-        ModuleConfig next = change.apply(lastConfig.toBuilder()).build();
+        commit(change.apply(lastConfig.toBuilder()).build());
+    }
+
+    private void applyPreset(String presetId) {
+        commit(Presets.apply(presetId, lastConfig));
+        toast(Presets.title(presetId) + " applied");
+    }
+
+    private void setAnimStyle(AnimChoice choice) {
+        commit(choice.change().apply(lastConfig.toBuilder().enabled(true)).build());
+        toast("Animation style: " + choice.title().replace("  ·  ", " "));
+    }
+
+    /** A choice the user made: it replaces any pending "Compare with Stock". */
+    private void commit(ModuleConfig next) {
+        ui.edit().remove(KEY_COMPARE_RESTORE).apply();
         lastConfig = next;
         renderControls(next);
         io(() -> store.apply(next));
     }
 
-    private void applyPreset(String presetId) {
-        ModuleConfig next = Presets.apply(presetId, lastConfig);
-        lastConfig = next;
-        renderControls(next);
-        io(() -> store.apply(next));
-        toast(Presets.title(presetId) + " applied");
+    private boolean comparing() {
+        return ui.contains(KEY_COMPARE_RESTORE);
+    }
+
+    private void toggleCompare() {
+        if (comparing()) {
+            ModuleConfig restore = savedConfig(KEY_COMPARE_RESTORE);
+            commit(restore);
+            toast("Your settings are back");
+            return;
+        }
+        if (!lastConfig.enabled) {
+            toast("ShadeSwitch is already off (Stock). Pick a preset first, then compare.");
+            return;
+        }
+        ModuleConfig restore = lastConfig;
+        ModuleConfig stock = restore.toBuilder().enabled(false).build();
+        ui.edit().putString(KEY_COMPARE_RESTORE, new JSONObject(restore.toMap()).toString()).apply();
+        lastConfig = stock;
+        renderControls(stock);
+        io(() -> store.apply(stock));
+        toast("Stock for now. Try the steps again, then tap Restore my settings.");
     }
 
     private interface IntConsumer {
@@ -939,8 +1209,13 @@ public final class MainActivity extends Activity {
     }
 
     private ModuleConfig benchRestore() {
+        return savedConfig(KEY_BENCH_RESTORE);
+    }
+
+    /** A config saved as JSON in the ui prefs, or the current one if none/broken. */
+    private ModuleConfig savedConfig(String prefKey) {
         try {
-            JSONObject json = new JSONObject(ui.getString(KEY_BENCH_RESTORE, "{}"));
+            JSONObject json = new JSONObject(ui.getString(prefKey, "{}"));
             Map<String, Object> map = new LinkedHashMap<>();
             for (java.util.Iterator<String> it = json.keys(); it.hasNext(); ) {
                 String key = it.next();
@@ -971,14 +1246,14 @@ public final class MainActivity extends Activity {
         Phase phase = phase();
         ModuleConfig restore = benchRestore();
         if (phase == Phase.BASELINE) {
-            ModuleConfig target = restore.enabled ? restore : Presets.apply(Presets.BALANCED, restore);
+            ModuleConfig target = restore.enabled ? restore : Presets.apply(Presets.DEFAULT, restore);
             ModuleConfig optimized = target.toBuilder().profiling(true).build();
             lastConfig = optimized;
             renderControls(optimized);
             io(() -> store.apply(optimized));
             setPhase(Phase.OPTIMIZED);
         } else if (phase == Phase.OPTIMIZED) {
-            ModuleConfig finished = (restore.enabled ? restore : Presets.apply(Presets.BALANCED, restore))
+            ModuleConfig finished = (restore.enabled ? restore : Presets.apply(Presets.DEFAULT, restore))
                     .toBuilder().profiling(restore.profiling).build();
             lastConfig = finished;
             renderControls(finished);

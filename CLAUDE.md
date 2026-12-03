@@ -3,8 +3,8 @@
 LSPosed module (modern **libxposed API 102**) that reduces Quick Settings lag on Samsung
 One UI. It is built from independent hook modules, each switchable live from the companion
 app: media-wave sampling, media-wave frame-rate cap, panel blur radius, album-art colour caching
-and System UI animation speed, plus profiling probes that only measure. The app has Basic
-(presets) and Advanced (the seven-layer audit as collapsible sections with search and per-layer
+and System UI animation style (views and Compose), plus profiling probes that only measure. The app has
+Simple (animation style, six presets, animation & lag check, health check) and Advanced (the seven-layer audit as collapsible sections with search and per-layer
 reset, Layer 7 root tools, Hook Inspector, benchmark, logs) modes.
 
 Only `com.android.systemui` is hooked (`META-INF/xposed/scope.list`, `staticScope=true`).
@@ -90,8 +90,11 @@ Dress Room Advanced (hooks View drawing).
 - Wave frame-rate cap (v1.1.0, RenderNode replay), 8 s with QS open at 120 Hz: renderer `onDraw`
   1228 (stock) → 611 at 60 fps (−50%) → 300 at 30 fps (−75%); a real wave draw is ~130–250 µs.
   Screenshots at 30 fps: wave intact and moving, no clipping.
-- Animation speed 75%: System UI's effective duration scale 0.375 vs the system's 0.5; the global
-  setting is untouched.
+- Animation style (v1.2.0), phone-wide scale 0.5, Wi-Fi / Bluetooth long-press detail transition
+  (`SceneTransitionLayoutState` start → finish in System UI's log, 3 runs each): System default ~205 ms /
+  ~21 steps; Native 1.0x ~405 ms / ~46 steps; Snappy ~305 ms; Ultra Speed (0.35) ~145 ms. Applied live
+  over adb with no restart (Compose re-read through `notifyChange`), and back to 0.50 live. Global setting
+  untouched. The ~25–30 ms frame at the start is Samsung composing `SecPopupDetailScene`: not offered.
 Claim reduced work, not "fixes lag". Gains must be measured per device.
 
 ### Seven-layer audit (v1.1.0)
@@ -112,9 +115,20 @@ NOT_OFFERED. The README has the full matrix. Decisions worth keeping:
   mid-drag isn't offered (the blur jumps at release).
 - **L3 tiles / L4 views:** measured only. No TTL cache, no hardware layers (the media card redraws
   every frame), no skipped passes, no hidden footer (QuickStar does that).
-- **L5 animation:** `AnimationModule` hooks `ValueAnimator.setDurationScale(float)` (public static,
-  hidden) in System UI and multiplies the value; live changes re-invoke the setter with the last
-  system value (no field write). `getDurationScale` is public only from API 33 (reflection below).
+- **L5 animation:** System UI has **two clocks**. Views: `AnimationModule` hooks
+  `ValueAnimator.setDurationScale(float)` (public static, hidden) and replaces the value; live changes
+  re-invoke the setter with the last system value (no field write). `getDurationScale` is public only
+  from API 33 (reflection below). Compose (One UI 9's QS panel, tiles, the long-press detail scene) reads
+  `Settings.Global.getFloat(cr, "animator_duration_scale", 1f)` and observes the URI, never ValueAnimator:
+  the module hooks that `getFloat` overload, calls `proceed()` and returns the policy value for that one
+  key only; live changes call `notifyChange` on the setting's URI (nothing is written). 1.1.0 only had the
+  view clock, so it never touched Compose. Modes (`core/AnimationPolicy`): `system`, `fixed`
+  (`anim_duration`% of Samsung's design, whatever the phone-wide value: 100 native, 75 snappy, 25–50 fast)
+  and `relative` (1.1.0's `anim_scale`% of the phone-wide value). 0 and invalid values pass through.
+  Tile icons: Compose `QuickTile` plays `Icon.getDrawable` (animated) only when the tile state changed and
+  `expansionFraction >= 1` (QS fully open, always true for taps with split panels); Auto rotate's Lottie
+  morph was verified (~600 ms). The Bluetooth tile icon is a static vector in this firmware: no morph exists.
+  Bluetooth list/scan work already runs off the main thread: nothing to defer.
 - **L6 Samsung:** QuickStar / Theme Park / Good Lock are detected (`<queries>` in the manifest); no
   overlays targeted System UI on the S23U. Monet colours are computed per theme change: not offered.
 - **L7 system (root only, `app/SystemTools`):** one `su` script reads pid, `oom_score_adj` (−800),
@@ -133,16 +147,19 @@ NOT_OFFERED. The README has the full matrix. Decisions worth keeping:
 | `media_wave` | `opt_media_wave`, `legacy_step` (2–32, default 10), `colorful_step` (1–8, default 8) | legacy `MultiWaveAreaTrackRenderer` constructors; colourful `MultiWaveAreaTrackRenderer$WaveStyle` constructors; colourful `setWaveStyles(List)` | `stepX` raised to ≥ step; switching off restores originals on live instances |
 | `wave_rate` | `wave_fps` (0 = stock, else 20–60; default 60) | `WaveSeekbarProgressDrawable.draw(Canvas)`, `WaveView.onDraw(Canvas)` (colourful wave, One UI 9) | redraw at most `wave_fps`; in-between frames replay a recorded `RenderNode` (`core/WaveRatePolicy`) |
 | `window_blur` | `opt_window_blur`, `blur_scale` (0–100 %) | `SecPanelWindowBlurInteractor.getSemBlurInfoBuilder(int)` | radius × scale; applies from the next panel expansion |
-| `animation` | `anim_scale` (50–100 %, default 100) | `ValueAnimator.setDurationScale(float)` | System UI's animator scale × percent (`core/AnimationPolicy`); 0 stays 0 |
+| `animation` | `anim_mode` (`system`/`fixed`/`relative`, default `fixed`), `anim_duration` (25–100 %, default 100), `anim_scale` (50–100 %, relative mode; 1.1.0 key) | `ValueAnimator.setDurationScale(float)` (views), `Settings.Global.getFloat(ContentResolver,String,float)` for `animator_duration_scale` (Compose) | System UI only: fixed % of Samsung's design, or % of the phone-wide scale (`core/AnimationPolicy`); 0 stays 0. A 1.1.0 config without `anim_mode` migrates to `relative` if `anim_scale` < 100, else `system` |
 | `media_colors` | `opt_media_colors` | `MediaShaderColorExtractor.extractColorsFromDrawable(Drawable)` | returns cached immutable `ExtractedColors` while the artwork bitmap (identity + generationId) is unchanged |
 | `probes` | `profiling` | `ViewRootImpl.doTraversal` / `requestLayout` (shade window only), NSSL `applyCurrentState` / `onMeasure`, shade window `onMeasure`, `SecQpBlurController.doBlur`, `QSImpl.setQsExpansion`, wave draw methods, `QSTileImpl.handleRefreshState`, `TileLifecycleManager.executeSetBindService` | timing, frame pacing, layout-request origins. Hooked only while profiling is on, unhooked after |
 | `core` | `enabled`, `verbose_logging`, `verbose_modules` (CSV) | `Instrumentation.callApplicationOnCreate` (context capture) | master switch, logging |
 
-Presets (`core/Presets`): **Stock / Off** (enabled=false), **Zero visual loss** (id `zero_loss`:
-wave 10/8, colour cache, nothing else), **Balanced** (zero_loss + wave 60 fps; the default),
-**Ultra performance** (id `smooth`: legacy 16, wave 60 fps, blur 50%, animations 75%),
-**Battery + smooth** (id `battery`: legacy 20, wave 30 fps, blur 25%, animations 85%). 1.0 configs
-saved from the old Smooth preset now match **Custom**. `Presets.match` maps any config to a preset or **Custom**; diagnostics keys
+Presets (`core/Presets`, v1.2.0; each has icon, title, summary, bestFor, three badges, changes, trade-offs):
+**Flagship Silk** (id `silk`, the default and `Presets.DEFAULT`: wave 10/8, 60 fps, colour cache, blur stock,
+animations native 1.0x), **Snappy & Smooth** (`snappy`: Silk + blur 75%, animations 0.75x), **Ultra Speed**
+(`smooth`: legacy 16, blur 25%, animations 0.35x), **Zero Visual Loss** (`zero_loss`: wave 10/8, colour
+cache, animations system), **Battery Saver Smooth** (`battery`: legacy 20, 30 fps, blur 25%, animations
+0.75x), **Stock / Safe Mode** (`stock`: enabled=false). `balanced` (1.1.0's default) is an alias that
+applies Silk and has no card. A 1.1.0 Balanced config (animations at system) now matches **Custom**.
+No preset promises a Bluetooth icon morph or scan deferral: the firmware has neither. `Presets.match` maps any config to a preset or **Custom**; diagnostics keys
 (verbose, profiling) never affect the match.
 
 ## Layout
@@ -186,8 +203,9 @@ scripts/verify-apks.py         APK packaging checks used by CI
 - Hook code must never throw into SystemUI: resolve everything in try/catch, hook only after the
   whole contract for a target resolves, catch inside interceptors. `module.prop` keeps
   `exceptionMode=protective` as a backstop.
-- Interceptors return `chain.proceed()`'s result. The one deliberate exception is the colour cache,
-  which returns a cached immutable result instead of calling Samsung's extractor.
+- Interceptors return `chain.proceed()`'s result. Two deliberate exceptions: the colour cache, which
+  returns a cached immutable result instead of calling Samsung's extractor, and the Compose animation
+  clock, which calls `proceed()` first and replaces the float only for `animator_duration_scale`.
 - `HookModule.findDeclared` refuses ambiguous overloads: a new One UI that adds an overload shows
   as "not on this build" rather than hooking the wrong method.
 - No blocking IPC on SystemUI's main thread. Field writes to renderer objects happen on the main looper.

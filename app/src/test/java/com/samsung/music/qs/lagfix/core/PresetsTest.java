@@ -18,8 +18,45 @@ import org.junit.Test;
 
 public class PresetsTest {
     @Test
-    public void defaultsAreBalanced() {
-        assertEquals(Presets.BALANCED, Presets.match(ModuleConfig.DEFAULTS));
+    public void defaultsAreFlagshipSilk() {
+        assertEquals(Presets.SILK, Presets.DEFAULT);
+        assertEquals(Presets.SILK, Presets.match(ModuleConfig.DEFAULTS));
+    }
+
+    @Test
+    public void balancedIsALegacyAliasForSilk() {
+        assertEquals(Presets.apply(Presets.SILK, ModuleConfig.DEFAULTS), Presets.apply(Presets.BALANCED, ModuleConfig.DEFAULTS));
+        assertEquals("Flagship Silk", Presets.title(Presets.BALANCED));
+        assertEquals(null, Presets.byId(Presets.BALANCED)); // not shown as its own card
+    }
+
+    @Test
+    public void sixPresetsWithCardContent() {
+        assertEquals(6, Presets.ALL.size());
+        for (Presets.Preset p : Presets.ALL) {
+            assertFalse(p.id, p.icon.isEmpty());
+            assertFalse(p.id, p.bestFor.isEmpty());
+            assertEquals(p.id, 3, p.badges.size());
+        }
+        assertEquals(Presets.SILK, Presets.ALL.get(0).id);
+    }
+
+    @Test
+    public void animationStylesPerPreset() {
+        assertEquals(AnimationPolicy.Style.NATIVE, AnimationPolicy.style(Presets.apply(Presets.SILK, ModuleConfig.DEFAULTS)));
+        assertEquals(AnimationPolicy.Style.SNAPPY, AnimationPolicy.style(Presets.apply(Presets.SNAPPY, ModuleConfig.DEFAULTS)));
+        assertEquals(AnimationPolicy.Style.FAST, AnimationPolicy.style(Presets.apply(Presets.SMOOTH, ModuleConfig.DEFAULTS)));
+        assertEquals(AnimationPolicy.Style.SYSTEM, AnimationPolicy.style(Presets.apply(Presets.ZERO_LOSS, ModuleConfig.DEFAULTS)));
+        assertEquals(AnimationPolicy.Style.SNAPPY, AnimationPolicy.style(Presets.apply(Presets.BATTERY, ModuleConfig.DEFAULTS)));
+        // Native on a 0.5x phone: System UI animations get their full length back.
+        assertEquals(1f, AnimationPolicy.scale(0.5f, Presets.apply(Presets.SILK, ModuleConfig.DEFAULTS)), 1e-6);
+    }
+
+    @Test
+    public void oldRelativeConfigIsCustom() {
+        ModuleConfig old = Presets.apply(Presets.SILK, ModuleConfig.DEFAULTS).toBuilder()
+                .animMode(ModuleConfig.ANIM_RELATIVE).animScale(75).build();
+        assertEquals(Presets.CUSTOM, Presets.match(old));
     }
 
     @Test
@@ -72,8 +109,9 @@ public class PresetsTest {
         assertTrue(Presets.apply(Presets.SMOOTH, ModuleConfig.DEFAULTS).blurActive());
         ModuleConfig battery = Presets.apply(Presets.BATTERY, ModuleConfig.DEFAULTS);
         assertTrue(battery.blurActive());
-        assertTrue(battery.blurScale < Presets.apply(Presets.SMOOTH, ModuleConfig.DEFAULTS).blurScale);
-        assertFalse(Presets.apply(Presets.BALANCED, ModuleConfig.DEFAULTS).blurActive());
+        assertTrue(battery.blurScale <= Presets.apply(Presets.SMOOTH, ModuleConfig.DEFAULTS).blurScale);
+        assertTrue(Presets.apply(Presets.SNAPPY, ModuleConfig.DEFAULTS).blurScale > battery.blurScale);
+        assertFalse(Presets.apply(Presets.SILK, ModuleConfig.DEFAULTS).blurActive());
     }
 
     @Test
@@ -93,13 +131,13 @@ public class PresetsTest {
 
     @Test
     public void presetsGetLighterInOrder() {
-        ModuleConfig balanced = Presets.apply(Presets.BALANCED, ModuleConfig.DEFAULTS);
+        ModuleConfig silk = Presets.apply(Presets.SILK, ModuleConfig.DEFAULTS);
         ModuleConfig ultra = Presets.apply(Presets.SMOOTH, ModuleConfig.DEFAULTS);
         ModuleConfig battery = Presets.apply(Presets.BATTERY, ModuleConfig.DEFAULTS);
-        assertEquals(60, balanced.waveFps);
-        assertFalse(balanced.animScaleActive());
-        assertTrue(ultra.animScaleActive());
+        assertEquals(60, silk.waveFps);
+        assertTrue(silk.animScaleActive());
+        assertTrue(ultra.animDuration < silk.animDuration);
         assertTrue(battery.waveFps < ultra.waveFps);
-        assertEquals("Ultra performance", Presets.title(Presets.SMOOTH));
+        assertEquals("Ultra Speed", Presets.title(Presets.SMOOTH));
     }
 }

@@ -89,7 +89,7 @@ public final class ConfigStore {
     }
 
     public boolean restoreDefaults() {
-        return apply(Presets.apply(Presets.BALANCED, load()));
+        return apply(Presets.apply(Presets.DEFAULT, load()));
     }
 
     /** Asks SystemUI to report now. @return the nonce written, or -1 if not delivered */

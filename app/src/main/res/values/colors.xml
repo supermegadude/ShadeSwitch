@@ -6,4 +6,6 @@
     <color name="bad">#FFC62828</color>
     <color name="accent">#FF2F6FE4</color>
     <color name="muted">#FF6B6F7A</color>
+    <color name="chip">#1F2F6FE4</color>
+    <color name="option">#FFE7E8EE</color>
 </resources>

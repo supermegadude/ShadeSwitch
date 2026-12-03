@@ -199,7 +199,7 @@ public final class Diagnostics {
             case HookTargets.BLUR_RADIUS -> "radius changes";
             case HookTargets.MEDIA_COLOR_CACHE -> "cache hits";
             case HookTargets.WAVE_RATE_VIEW, HookTargets.WAVE_RATE_SEEKBAR -> "frames replayed";
-            case HookTargets.ANIM_SCALE -> "scale changes";
+            case HookTargets.ANIM_SCALE, HookTargets.ANIM_COMPOSE -> "scale changes";
             default -> "stepX writes";
         };
     }
@@ -238,8 +238,11 @@ public final class Diagnostics {
         }
         JSONObject anim = report.extras(HookTargets.MOD_ANIMATION);
         if (anim != null && anim.optDouble("system_scale", -1) >= 0) {
-            sb.append(String.format(Locale.US, "Animation duration scale in System UI: %.2f (system setting %.2f)%n",
-                    anim.optDouble("effective_scale"), anim.optDouble("system_scale")));
+            sb.append(String.format(Locale.US, "Animation duration scale in System UI: views %.2f", anim.optDouble("effective_scale")));
+            if (anim.optDouble("compose_scale", -1) >= 0) {
+                sb.append(String.format(Locale.US, ", Compose panel %.2f", anim.optDouble("compose_scale")));
+            }
+            sb.append(String.format(Locale.US, " (phone-wide setting %.2f)%n", anim.optDouble("system_scale")));
         }
         JSONObject colors = report.extras(HookTargets.MOD_MEDIA_COLORS);
         if (colors != null) {

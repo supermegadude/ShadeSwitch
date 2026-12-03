@@ -22,7 +22,7 @@ public final class OptimizationModule {
         BLUR("2", "Blur and compositing", "Panel window blur, SurfaceFlinger"),
         TILES("3", "Tiles and binder", "Tile state refresh, TileService binding"),
         VIEWS("4", "View hierarchy", "Layout passes, display lists, layers"),
-        ANIMATION("5", "Animation", "ValueAnimator / spring timing"),
+        ANIMATION("5", "Animation", "View (ValueAnimator) and Compose animation timing"),
         SAMSUNG("6", "Samsung and Good Lock", "QuickStar, Theme Park, dynamic colour"),
         SYSTEM("7", "System UI process (root)", "AOT compilation, priority, memory, HWUI");
 
