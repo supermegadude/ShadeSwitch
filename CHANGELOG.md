@@ -1,8 +1,12 @@
 # Changelog
 
 All notable changes to this fork. Versions follow [Semantic Versioning](https://semver.org/).
-Internal `versionCode` keeps increasing across all builds (1.0.0 = 4, 1.0.1 = 5) so earlier
+Internal `versionCode` keeps increasing across all builds (1.0.0 = 4, 1.0.1 = 5, 1.0.2 = 6) so earlier
 test builds update in place.
+
+## 1.0.2 — 2026-12-02
+- The app's **About and credits** card now shows a use-at-your-own-risk disclaimer, matching the README.
+  No hook changes.
 
 ## 1.0.1 — 2026-12-02
 ### One UI 9 / Android 17 hardening

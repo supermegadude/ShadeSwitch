@@ -237,6 +237,9 @@ public final class MainActivity extends Activity {
         about.addView(v.muted("Added in this fork: panel blur and album-art colour modules, structural hook resolution for "
                 + "One UI 9 builds, profiling probes, presets, Quick Health Check, benchmark and Hook Inspector. "
                 + "Tested on a Galaxy S23 Ultra (One UI 9.0, Android 17). Apache License 2.0; see NOTICE."));
+        about.addView(v.muted("Disclaimer: use at your own risk. Rooting, unlocking the bootloader and running Xposed "
+                + "modules already carry risk. The developer is not responsible for bricked devices, boot loops, data loss, "
+                + "voided warranties, tripped Knox or any other damage. Back up first. Provided \"as is\", without warranty."));
         v.buttons(about,
                 v.button("This fork", x -> open("https://github.com/supermegadude/ShadeSwitch")),
                 v.button("Upstream", x -> open("https://github.com/cybr47/ShadeSwitch")),
