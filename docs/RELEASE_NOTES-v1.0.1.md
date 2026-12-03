@@ -8,6 +8,11 @@ those projects. This release hardens the fork for One UI 9 (Android 17 / API 37)
 > supported through One UI 9 System UI analysis and defensive, structure-based hooks, but have not
 > been run yet. Reports from other models are welcome; see the bug report template.
 
+> **Disclaimer:** use at your own risk. Rooting, unlocking the bootloader and running Xposed
+> modules already carry risk. I'm not responsible for bricked devices, boot loops, data loss,
+> voided warranties, tripped Knox or any other damage. Back up before installing. ShadeSwitch is
+> provided "as is", without warranty, under the Apache License 2.0.
+
 ## What's new in 1.0.1
 ### One UI 9 / Android 17 compatibility
 - **Structural hook resolution.** Hooks still use the class names verified in the One UI 9 System UI

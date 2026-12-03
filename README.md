@@ -8,6 +8,11 @@
 > Built for **One UI 9 (Android 17 / API 37)** on Samsung Galaxy phones and tablets.
 > Physically tested on a **Galaxy S23 Ultra**.
 
+> **Disclaimer:** use at your own risk. Rooting, unlocking the bootloader and running Xposed
+> modules already carry risk. I'm not responsible for bricked devices, boot loops, data loss,
+> voided warranties, tripped Knox or any other damage. Back up before installing. ShadeSwitch is
+> provided "as is", without warranty, under the Apache License 2.0.
+
 An LSPosed module (modern **libxposed API 102**) that cuts the work System UI does while the
 Quick Settings / notification shade is open on Samsung One UI, plus a companion app to check
 that it is running, pick a preset, tune each optimisation and measure the result on your own phone.
@@ -131,6 +136,11 @@ Any change here switches the preset label to **Custom**. Picking a preset update
   **Copy**, **Export** (share sheet) and reset counters.
 
 ## Install
+**Disclaimer:** use at your own risk. Rooting, unlocking the bootloader and running Xposed
+modules already carry risk. I'm not responsible for bricked devices, boot loops, data loss,
+voided warranties, tripped Knox or any other damage. Back up before installing. ShadeSwitch is
+provided "as is", without warranty, under the Apache License 2.0.
+
 1. Root with an LSPosed implementation that supports **libxposed API 102** (tested: Vector 2.2
    on KernelSU + Zygisk Next).
 2. Download the latest `ShadeSwitch-v*.apk` from [Releases](../../releases) and check its SHA-256.
