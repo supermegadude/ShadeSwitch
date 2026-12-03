@@ -4,10 +4,11 @@
 #   scripts/qs-bench.sh status                 # module verdict, hooks, device (from the app)
 #   scripts/qs-bench.sh logs                   # System UI-side module log
 #   scripts/qs-bench.sh ping                   # app -> System UI -> app round trip
-#   scripts/qs-bench.sh preset smooth          # stock | balanced | smooth | battery
+#   scripts/qs-bench.sh preset smooth          # stock | zero_loss | balanced | smooth | battery
 #   scripts/qs-bench.sh set blur_scale=50      # live config: enabled, opt_media_wave, legacy_step,
 #                                              #   colorful_step, opt_window_blur, blur_scale,
-#                                              #   opt_media_colors, verbose_logging,
+#                                              #   opt_media_colors, wave_fps (0 or 20-60),
+#                                              #   anim_scale (50-100), verbose_logging,
 #                                              #   verbose_modules (CSV), profiling
 #   scripts/qs-bench.sh reset                  # reset System UI-side counters and timings
 #   scripts/qs-bench.sh bench [cycles]         # expand/collapse QS N times, report SystemUI frame stats
@@ -77,7 +78,7 @@ case "${1:-status}" in
   logs) call logs ;;
   ping) call ping ;;
   set) [[ $# -ge 2 ]] || die "usage: $0 set key=value"; call set --arg "$2" ;;
-  preset) [[ $# -ge 2 ]] || die "usage: $0 preset stock|balanced|smooth|battery"; call preset --arg "$2" ;;
+  preset) [[ $# -ge 2 ]] || die "usage: $0 preset stock|zero_loss|balanced|smooth|battery"; call preset --arg "$2" ;;
   reset) call reset ;;
   bench) bench "${2:-15}" ;;
   compare)

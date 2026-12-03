@@ -80,4 +80,26 @@ public class PresetsTest {
     public void unknownPresetThrows() {
         assertThrows(IllegalArgumentException.class, () -> Presets.apply("nope", ModuleConfig.DEFAULTS));
     }
+
+    @Test
+    public void zeroLossChangesNothingVisible() {
+        ModuleConfig zero = Presets.apply(Presets.ZERO_LOSS, ModuleConfig.DEFAULTS);
+        assertFalse(zero.waveFpsActive());
+        assertFalse(zero.blurActive());
+        assertFalse(zero.animScaleActive());
+        assertTrue(zero.mediaWaveActive());
+        assertTrue(zero.mediaColorsActive());
+    }
+
+    @Test
+    public void presetsGetLighterInOrder() {
+        ModuleConfig balanced = Presets.apply(Presets.BALANCED, ModuleConfig.DEFAULTS);
+        ModuleConfig ultra = Presets.apply(Presets.SMOOTH, ModuleConfig.DEFAULTS);
+        ModuleConfig battery = Presets.apply(Presets.BATTERY, ModuleConfig.DEFAULTS);
+        assertEquals(60, balanced.waveFps);
+        assertFalse(balanced.animScaleActive());
+        assertTrue(ultra.animScaleActive());
+        assertTrue(battery.waveFps < ultra.waveFps);
+        assertEquals("Ultra performance", Presets.title(Presets.SMOOTH));
+    }
 }

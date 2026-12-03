@@ -34,6 +34,10 @@ public final class ModuleConfig {
     public static final String KEY_BLUR_SCALE = "blur_scale";
     // Module: media colour extraction cache
     public static final String KEY_MEDIA_COLORS = "opt_media_colors";
+    // Module: media wave frame rate cap (0 = every display frame, stock)
+    public static final String KEY_WAVE_FPS = "wave_fps";
+    // Module: System UI animation duration scale (percent, 100 = stock)
+    public static final String KEY_ANIM_SCALE = "anim_scale";
     // Diagnostics
     public static final String KEY_VERBOSE = "verbose_logging";
     /** Comma-separated module ids whose debug lines are kept when verbose is on. Empty = all. */
@@ -57,6 +61,17 @@ public final class ModuleConfig {
     public static final int DEFAULT_BLUR_SCALE = 100;
     public static final int MIN_BLUR_SCALE = 0;
     public static final int MAX_BLUR_SCALE = 100;
+    /** Wave redraw cap in frames per second; 0 = stock (every display frame). */
+    public static final int STOCK_WAVE_FPS = 0;
+    public static final int MIN_WAVE_FPS = 20;
+    public static final int MAX_WAVE_FPS = 60;
+    public static final int DEFAULT_WAVE_FPS = 60;
+    /** Choices offered by the app's slider, stock first. */
+    public static final int[] WAVE_FPS_CHOICES = {0, 60, 40, 30, 20};
+    /** Percent of the system animator duration scale used inside System UI. 100 = stock. */
+    public static final int DEFAULT_ANIM_SCALE = 100;
+    public static final int MIN_ANIM_SCALE = 50;
+    public static final int MAX_ANIM_SCALE = 100;
 
     public static final ModuleConfig DEFAULTS = builder().build();
 
@@ -67,6 +82,8 @@ public final class ModuleConfig {
     public final boolean blur;
     public final int blurScale;
     public final boolean mediaColors;
+    public final int waveFps;
+    public final int animScale;
     public final boolean verbose;
     public final Set<String> verboseModules;
     public final boolean profiling;
@@ -81,6 +98,8 @@ public final class ModuleConfig {
         blur = b.blur;
         blurScale = clamp(b.blurScale, MIN_BLUR_SCALE, MAX_BLUR_SCALE);
         mediaColors = b.mediaColors;
+        waveFps = b.waveFps <= 0 ? STOCK_WAVE_FPS : clamp(b.waveFps, MIN_WAVE_FPS, MAX_WAVE_FPS);
+        animScale = clamp(b.animScale, MIN_ANIM_SCALE, MAX_ANIM_SCALE);
         verbose = b.verbose;
         verboseModules = Collections.unmodifiableSet(new LinkedHashSet<>(b.verboseModules));
         profiling = b.profiling;
@@ -101,6 +120,8 @@ public final class ModuleConfig {
         b.blur = blur;
         b.blurScale = blurScale;
         b.mediaColors = mediaColors;
+        b.waveFps = waveFps;
+        b.animScale = animScale;
         b.verbose = verbose;
         b.verboseModules = new LinkedHashSet<>(verboseModules);
         b.profiling = profiling;
@@ -125,6 +146,16 @@ public final class ModuleConfig {
         return enabled && mediaColors;
     }
 
+    /** The wave redraw cap is in effect. */
+    public boolean waveFpsActive() {
+        return enabled && waveFps != STOCK_WAVE_FPS;
+    }
+
+    /** System UI animations run shorter than the system setting. */
+    public boolean animScaleActive() {
+        return enabled && animScale < MAX_ANIM_SCALE;
+    }
+
     /** Whether debug lines from {@code moduleId} should be recorded. */
     public boolean verboseFor(String moduleId) {
         return verbose && (verboseModules.isEmpty() || verboseModules.contains(moduleId));
@@ -135,7 +166,9 @@ public final class ModuleConfig {
         return other == null || mediaWaveActive() != other.mediaWaveActive()
                 || legacyStep != other.legacyStep || colorfulStep != other.colorfulStep
                 || blurActive() != other.blurActive() || blurScale != other.blurScale
-                || mediaColorsActive() != other.mediaColorsActive();
+                || mediaColorsActive() != other.mediaColorsActive()
+                || waveFpsActive() != other.waveFpsActive() || waveFps != other.waveFps
+                || animScaleActive() != other.animScaleActive() || animScale != other.animScale;
     }
 
     // ---------------------------------------------------------------- (de)serialisation
@@ -151,6 +184,8 @@ public final class ModuleConfig {
         b.blur = bool(values.get(KEY_BLUR), b.blur);
         b.blurScale = integer(values.get(KEY_BLUR_SCALE), b.blurScale);
         b.mediaColors = bool(values.get(KEY_MEDIA_COLORS), b.mediaColors);
+        b.waveFps = integer(values.get(KEY_WAVE_FPS), b.waveFps);
+        b.animScale = integer(values.get(KEY_ANIM_SCALE), b.animScale);
         b.verbose = bool(values.get(KEY_VERBOSE), b.verbose);
         b.verboseModules = csv(values.get(KEY_VERBOSE_MODULES));
         b.profiling = bool(values.get(KEY_PROFILING), b.profiling);
@@ -169,6 +204,8 @@ public final class ModuleConfig {
         map.put(KEY_BLUR, blur);
         map.put(KEY_BLUR_SCALE, blurScale);
         map.put(KEY_MEDIA_COLORS, mediaColors);
+        map.put(KEY_WAVE_FPS, waveFps);
+        map.put(KEY_ANIM_SCALE, animScale);
         map.put(KEY_VERBOSE, verbose);
         map.put(KEY_VERBOSE_MODULES, String.join(",", verboseModules));
         map.put(KEY_PROFILING, profiling);
@@ -210,7 +247,19 @@ public final class ModuleConfig {
                 }
                 return new Assignment(key, Boolean.parseBoolean(value));
             }
-            case KEY_LEGACY_STEP, KEY_COLORFUL_STEP, KEY_BLUR_SCALE -> {
+            case KEY_WAVE_FPS -> {
+                int parsed;
+                try {
+                    parsed = Integer.parseInt(value);
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException(key + " must be an integer");
+                }
+                if (parsed != STOCK_WAVE_FPS && (parsed < MIN_WAVE_FPS || parsed > MAX_WAVE_FPS)) {
+                    throw new IllegalArgumentException(key + " must be 0 (stock) or " + MIN_WAVE_FPS + ".." + MAX_WAVE_FPS);
+                }
+                return new Assignment(key, parsed);
+            }
+            case KEY_LEGACY_STEP, KEY_COLORFUL_STEP, KEY_BLUR_SCALE, KEY_ANIM_SCALE -> {
                 int parsed;
                 try {
                     parsed = Integer.parseInt(value);
@@ -235,6 +284,8 @@ public final class ModuleConfig {
             case KEY_LEGACY_STEP -> new int[] {MIN_LEGACY_STEP, MAX_LEGACY_STEP};
             case KEY_COLORFUL_STEP -> new int[] {MIN_COLORFUL_STEP, MAX_COLORFUL_STEP};
             case KEY_BLUR_SCALE -> new int[] {MIN_BLUR_SCALE, MAX_BLUR_SCALE};
+            case KEY_ANIM_SCALE -> new int[] {MIN_ANIM_SCALE, MAX_ANIM_SCALE};
+            case KEY_WAVE_FPS -> new int[] {STOCK_WAVE_FPS, MAX_WAVE_FPS};
             default -> throw new IllegalArgumentException("no range for " + key);
         };
     }
@@ -249,6 +300,8 @@ public final class ModuleConfig {
         boolean blur = false;
         int blurScale = DEFAULT_BLUR_SCALE;
         boolean mediaColors = true;
+        int waveFps = DEFAULT_WAVE_FPS;
+        int animScale = DEFAULT_ANIM_SCALE;
         boolean verbose = false;
         Set<String> verboseModules = new LinkedHashSet<>();
         boolean profiling = false;
@@ -262,6 +315,8 @@ public final class ModuleConfig {
         public Builder blur(boolean v) { blur = v; return this; }
         public Builder blurScale(int v) { blurScale = v; return this; }
         public Builder mediaColors(boolean v) { mediaColors = v; return this; }
+        public Builder waveFps(int v) { waveFps = v; return this; }
+        public Builder animScale(int v) { animScale = v; return this; }
         public Builder verbose(boolean v) { verbose = v; return this; }
         public Builder verboseModules(Set<String> v) { verboseModules = new LinkedHashSet<>(v); return this; }
         public Builder profiling(boolean v) { profiling = v; return this; }
@@ -336,6 +391,8 @@ public final class ModuleConfig {
     public String toString() {
         return "enabled=" + enabled + " wave=" + mediaWave + "(" + legacyStep + "/" + colorfulStep + ")"
                 + " blur=" + blur + "(" + blurScale + "%) colors=" + mediaColors
+                + " waveFps=" + (waveFps == STOCK_WAVE_FPS ? "stock" : String.valueOf(waveFps))
+                + " anim=" + animScale + "%"
                 + " verbose=" + verbose + (verboseModules.isEmpty() ? "" : verboseModules)
                 + " profiling=" + profiling;
     }

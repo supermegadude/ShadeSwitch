@@ -22,7 +22,10 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.WindowInsets;
+import android.widget.EditText;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
@@ -35,6 +38,8 @@ import com.samsung.music.qs.lagfix.R;
 import com.samsung.music.qs.lagfix.core.Contract;
 import com.samsung.music.qs.lagfix.core.HookTargets;
 import com.samsung.music.qs.lagfix.core.ModuleConfig;
+import com.samsung.music.qs.lagfix.core.OptimizationCatalog;
+import com.samsung.music.qs.lagfix.core.OptimizationModule;
 import com.samsung.music.qs.lagfix.core.Presets;
 import com.samsung.music.qs.lagfix.core.StatusEvaluator;
 import java.util.LinkedHashMap;
@@ -88,8 +93,16 @@ public final class MainActivity extends Activity {
     private TextView basicDevice;
     // Advanced
     private Switch master, waveSwitch, blurSwitch, colorsSwitch, verboseSwitch, profilingSwitch;
-    private SeekBar legacySeek, colorfulSeek, blurSeek;
+    private SeekBar legacySeek, colorfulSeek, blurSeek, waveFpsSeek, animSeek;
     private TextView legacyLabel, colorfulLabel, blurLabel, waveStatus, blurStatus, colorsStatus, advancedPreset;
+    private TextView waveFpsLabel, waveFpsStatus, animLabel, animStatus, systemText, customizerText;
+    private Button compileButton, revertButton, checkButton;
+    /** Advanced sections by layer, and each catalogue entry's view, for search and collapse. */
+    private final Map<OptimizationModule.Layer, LinearLayout> layerBodies = new LinkedHashMap<>();
+    private final Map<OptimizationModule.Layer, LinearLayout> layerCards = new LinkedHashMap<>();
+    private final Map<OptimizationModule.Layer, TextView> layerHeaders = new LinkedHashMap<>();
+    private final Map<OptimizationModule, View> entryViews = new LinkedHashMap<>();
+    private String searchQuery = "";
     private final Map<String, CheckBox> logModules = new LinkedHashMap<>();
     private TextView inspectorText, benchText, shadeText, timingsText, logsText, deviceText, connectionNote;
     private Button benchStart, benchNext, benchCancel;
@@ -132,6 +145,8 @@ public final class MainActivity extends Activity {
         content.addView(advancedPane);
         buildBasic(basicPane);
         buildAdvanced(advancedPane);
+        buildDiagnostics(advancedPane);
+        applySearch();
         showAdvanced(ui.getBoolean(KEY_ADVANCED, false));
     }
 
@@ -264,53 +279,258 @@ public final class MainActivity extends Activity {
         master.setOnCheckedChangeListener((b, on) -> edit(c -> c.enabled(on)));
         connectionNote = v.muted("");
         top.addView(connectionNote);
-        v.buttons(top, v.button("Reset to Balanced", x -> applyPreset(Presets.BALANCED)));
+        top.addView(v.muted("Grouped by the seven layers of the Quick Settings audit. Each item says what it does, its "
+                + "impact, whether you can see the change, and what was measured on a Galaxy S23 Ultra. Items marked "
+                + "Not offered were researched and left alone, with the reason."));
+        EditText search = new EditText(this);
+        search.setHint("Search optimisations (e.g. blur, tile, root)");
+        search.setSingleLine(true);
+        search.setTextSize(15);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
 
-        LinearLayout wave = v.card(pane, "Media player wave");
-        wave.addView(v.muted("Samsung redraws the playback wave with a sample every 2 px, every frame. A larger step draws the same shape with fewer points."));
-        waveSwitch = v.toggle(wave, "Lighter wave sampling", null);
-        waveSwitch.setOnCheckedChangeListener((b, on) -> edit(c -> c.mediaWave(on)));
-        legacyLabel = v.body("");
-        wave.addView(legacyLabel);
-        legacySeek = v.seek(wave, ModuleConfig.MAX_LEGACY_STEP - ModuleConfig.MIN_LEGACY_STEP);
-        legacySeek.setOnSeekBarChangeListener(seekWriter(
-                p -> legacyLabel.setText(legacyText(p + ModuleConfig.MIN_LEGACY_STEP)),
-                p -> c -> c.legacyStep(p + ModuleConfig.MIN_LEGACY_STEP)));
-        colorfulLabel = v.body("");
-        wave.addView(colorfulLabel);
-        colorfulSeek = v.seek(wave, ModuleConfig.MAX_COLORFUL_STEP - ModuleConfig.MIN_COLORFUL_STEP);
-        colorfulSeek.setOnSeekBarChangeListener(seekWriter(
-                p -> colorfulLabel.setText(colorfulText(p + ModuleConfig.MIN_COLORFUL_STEP)),
-                p -> c -> c.colorfulStep(p + ModuleConfig.MIN_COLORFUL_STEP)));
-        waveStatus = v.muted("");
-        wave.addView(waveStatus);
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
 
-        LinearLayout blur = v.card(pane, "Panel background blur");
-        blur.addView(v.muted("Scales the blur radius Samsung requests for the Quick Settings window. 100% is stock; lower is lighter for the GPU and shows more wallpaper. Takes effect from the next pull-down."));
-        blurSwitch = v.toggle(blur, "Lighter blur", null);
-        blurSwitch.setOnCheckedChangeListener((b, on) -> edit(c -> c.blur(on)));
-        blurLabel = v.body("");
-        blur.addView(blurLabel);
-        blurSeek = v.seek(blur, ModuleConfig.MAX_BLUR_SCALE / 5);
-        blurSeek.setOnSeekBarChangeListener(seekWriter(
-                p -> blurLabel.setText(blurText(p * 5)),
-                p -> c -> c.blurScale(p * 5)));
-        blurStatus = v.muted("");
-        blur.addView(blurStatus);
+            @Override
+            public void afterTextChanged(Editable text) {
+                searchQuery = text.toString();
+                applySearch();
+            }
+        });
+        top.addView(search);
+        v.buttons(top, v.button("Reset all to Balanced", x -> applyPreset(Presets.BALANCED)),
+                v.button("Expand all", x -> setAllLayers(true)), v.button("Collapse all", x -> setAllLayers(false)));
 
-        LinearLayout colors = v.card(pane, "Album-art colours");
-        colors.addView(v.muted("Samsung recomputes the media card's colour palette from the artwork whenever the card rebinds. This reuses the result while the artwork bitmap is unchanged."));
-        colorsSwitch = v.toggle(colors, "Cache artwork colours", null);
-        colorsSwitch.setOnCheckedChangeListener((b, on) -> edit(c -> c.mediaColors(on)));
-        colorsStatus = v.muted("");
-        colors.addView(colorsStatus);
+        for (OptimizationModule.Layer layer : OptimizationModule.Layer.values()) buildLayer(pane, layer);
+    }
 
-        LinearLayout skipped = v.card(pane, "Measured, not changed");
-        skipped.addView(v.body("Tile refresh debouncing and shade animation / layout-pass throttling are not offered."));
-        skipped.addView(v.muted("On the S23 Ultra trace, tile state updates and their binder calls were a negligible share of System UI time while the shade moved, so a debounce would only delay tile state. Skipping measure/layout passes or animation frames risks stuck or half-drawn panels. "
-                + "The profiling probes below time notification-stack layout, shade window measure, QS expansion and the quick-panel blur animation, so you can see these costs on your own phone. "
-                + "Other Xposed modules that add views to the status bar or shade can cost more than all of these: with profiling on, the Hook Inspector lists who keeps re-laying out the shade, with the package of any non-Samsung code."));
+    private void buildLayer(LinearLayout pane, OptimizationModule.Layer layer) {
+        LinearLayout card = v.card(pane, null);
+        TextView header = v.title("");
+        header.setClickable(true);
+        header.setFocusable(true);
+        header.setOnClickListener(x -> setLayerOpen(layer, !layerOpen(layer)));
+        card.addView(header);
+        card.addView(v.muted(layer.scope));
+        LinearLayout body = v.column();
+        card.addView(body);
+        layerCards.put(layer, card);
+        layerHeaders.put(layer, header);
+        layerBodies.put(layer, body);
 
+        for (OptimizationModule item : OptimizationCatalog.inLayer(layer)) {
+            LinearLayout entry = v.column();
+            entry.setPadding(0, v.dp(14), 0, 0);
+            TextView title = v.body(item.title);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            entry.addView(title);
+            TextView badges = v.muted(item.badges());
+            badges.setTextColor(getColor(item.kind == OptimizationModule.Kind.NOT_OFFERED ? R.color.muted : R.color.accent));
+            entry.addView(badges);
+            entry.addView(v.body(item.plainDescription));
+            buildControls(entry, item);
+            TextView details = v.mono(item.technicalDetails + "\n\nEvidence: " + item.evidence);
+            details.setTextSize(11);
+            details.setVisibility(View.GONE);
+            Button more = v.button("Technical details", x -> details.setVisibility(
+                    details.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+            more.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
+            v.buttons(entry, more);
+            entry.addView(details);
+            body.addView(entry);
+            entryViews.put(item, entry);
+        }
+        if (!OptimizationCatalog.keys(layer).isEmpty()) {
+            v.buttons(body, v.button("Reset category to default", x -> resetLayer(layer)));
+        }
+        setLayerOpen(layer, layerOpen(layer));
+    }
+
+    /** Switches, sliders and status lines for the catalogue items that have them. */
+    private void buildControls(LinearLayout entry, OptimizationModule item) {
+        switch (item.id) {
+            case "media_wave_sampling" -> {
+                waveSwitch = v.toggle(entry, "Lighter wave sampling", null);
+                waveSwitch.setOnCheckedChangeListener((b, on) -> edit(c -> c.mediaWave(on)));
+                legacyLabel = v.body("");
+                entry.addView(legacyLabel);
+                legacySeek = v.seek(entry, ModuleConfig.MAX_LEGACY_STEP - ModuleConfig.MIN_LEGACY_STEP);
+                legacySeek.setOnSeekBarChangeListener(seekWriter(
+                        p -> legacyLabel.setText(legacyText(p + ModuleConfig.MIN_LEGACY_STEP)),
+                        p -> c -> c.legacyStep(p + ModuleConfig.MIN_LEGACY_STEP)));
+                colorfulLabel = v.body("");
+                entry.addView(colorfulLabel);
+                colorfulSeek = v.seek(entry, ModuleConfig.MAX_COLORFUL_STEP - ModuleConfig.MIN_COLORFUL_STEP);
+                colorfulSeek.setOnSeekBarChangeListener(seekWriter(
+                        p -> colorfulLabel.setText(colorfulText(p + ModuleConfig.MIN_COLORFUL_STEP)),
+                        p -> c -> c.colorfulStep(p + ModuleConfig.MIN_COLORFUL_STEP)));
+                waveStatus = v.muted("");
+                entry.addView(waveStatus);
+            }
+            case "wave_frame_rate" -> {
+                waveFpsLabel = v.body("");
+                entry.addView(waveFpsLabel);
+                waveFpsSeek = v.seek(entry, ModuleConfig.WAVE_FPS_CHOICES.length - 1);
+                waveFpsSeek.setOnSeekBarChangeListener(seekWriter(
+                        p -> waveFpsLabel.setText(waveFpsText(ModuleConfig.WAVE_FPS_CHOICES[p])),
+                        p -> c -> c.waveFps(ModuleConfig.WAVE_FPS_CHOICES[p])));
+                waveFpsStatus = v.muted("");
+                entry.addView(waveFpsStatus);
+            }
+            case "album_art_colors" -> {
+                colorsSwitch = v.toggle(entry, "Cache artwork colours", null);
+                colorsSwitch.setOnCheckedChangeListener((b, on) -> edit(c -> c.mediaColors(on)));
+                colorsStatus = v.muted("");
+                entry.addView(colorsStatus);
+            }
+            case "blur_radius" -> {
+                blurSwitch = v.toggle(entry, "Lighter blur", null);
+                blurSwitch.setOnCheckedChangeListener((b, on) -> edit(c -> c.blur(on)));
+                blurLabel = v.body("");
+                entry.addView(blurLabel);
+                blurSeek = v.seek(entry, ModuleConfig.MAX_BLUR_SCALE / 5);
+                blurSeek.setOnSeekBarChangeListener(seekWriter(
+                        p -> blurLabel.setText(blurText(p * 5)),
+                        p -> c -> c.blurScale(p * 5)));
+                blurStatus = v.muted("");
+                entry.addView(blurStatus);
+            }
+            case "animation_speed" -> {
+                animLabel = v.body("");
+                entry.addView(animLabel);
+                animSeek = v.seek(entry, (ModuleConfig.MAX_ANIM_SCALE - ModuleConfig.MIN_ANIM_SCALE) / 5);
+                animSeek.setOnSeekBarChangeListener(seekWriter(
+                        p -> animLabel.setText(animText(ModuleConfig.MIN_ANIM_SCALE + p * 5)),
+                        p -> c -> c.animScale(ModuleConfig.MIN_ANIM_SCALE + p * 5)));
+                animStatus = v.muted("");
+                entry.addView(animStatus);
+            }
+            case "goodlock_detection" -> {
+                customizerText = v.muted("");
+                entry.addView(customizerText);
+            }
+            case "aot_speed" -> {
+                checkButton = v.button("Check", x -> rootCheck());
+                compileButton = v.button("Compile (speed)", x -> confirmCompile(true));
+                revertButton = v.button("Revert", x -> confirmCompile(false));
+                v.buttons(entry, checkButton, compileButton, revertButton);
+                systemText = v.mono("");
+                entry.addView(systemText);
+                SystemTools.State saved = SystemTools.load(this);
+                systemText.setText(saved == null ? "Not checked yet. Check reads System UI's state through su (read-only)." : saved.format());
+            }
+            default -> {
+                if (item.kind == OptimizationModule.Kind.MEASUREMENT) {
+                    entry.addView(v.muted("Runs while Profiling probes is on (below). Results: Method timings and Hook inspector."));
+                }
+            }
+        }
+    }
+
+    private boolean layerOpen(OptimizationModule.Layer layer) {
+        boolean byDefault = layer == OptimizationModule.Layer.MEDIA || layer == OptimizationModule.Layer.BLUR
+                || layer == OptimizationModule.Layer.ANIMATION;
+        return ui.getBoolean("layer_open_" + layer.name(), byDefault);
+    }
+
+    private void setLayerOpen(OptimizationModule.Layer layer, boolean open) {
+        ui.edit().putBoolean("layer_open_" + layer.name(), open).apply();
+        renderLayer(layer, open);
+    }
+
+    private void renderLayer(OptimizationModule.Layer layer, boolean open) {
+        TextView header = layerHeaders.get(layer);
+        LinearLayout body = layerBodies.get(layer);
+        if (header == null || body == null) return;
+        int items = OptimizationCatalog.inLayer(layer).size();
+        header.setText((open ? "▾ " : "▸ ") + layer.heading() + "  (" + items + ")");
+        body.setVisibility(open ? View.VISIBLE : View.GONE);
+    }
+
+    private void setAllLayers(boolean open) {
+        for (OptimizationModule.Layer layer : OptimizationModule.Layer.values()) setLayerOpen(layer, open);
+        applySearch();
+    }
+
+    /** Hides catalogue entries (and whole layers) that don't match; matching layers open while searching. */
+    private void applySearch() {
+        boolean searching = !searchQuery.isBlank();
+        for (OptimizationModule.Layer layer : OptimizationModule.Layer.values()) {
+            int shown = 0;
+            for (OptimizationModule item : OptimizationCatalog.inLayer(layer)) {
+                View view = entryViews.get(item);
+                boolean match = item.matches(searchQuery);
+                if (view != null) view.setVisibility(match ? View.VISIBLE : View.GONE);
+                if (match) shown++;
+            }
+            LinearLayout card = layerCards.get(layer);
+            if (card != null) card.setVisibility(shown > 0 ? View.VISIBLE : View.GONE);
+            renderLayer(layer, searching ? shown > 0 : layerOpen(layer));
+        }
+    }
+
+    private void resetLayer(OptimizationModule.Layer layer) {
+        ModuleConfig next = OptimizationCatalog.resetLayer(layer, lastConfig);
+        lastConfig = next;
+        renderControls(next);
+        io(() -> store.apply(next));
+        toast(layer.title + ": back to Balanced");
+    }
+
+    // ---------------------------------------------------------------- Layer 7 root tools
+
+    private void setRootButtons(boolean enabled) {
+        for (Button b : new Button[] {checkButton, compileButton, revertButton}) if (b != null) b.setEnabled(enabled);
+    }
+
+    private void rootCheck() {
+        setRootButtons(false);
+        systemText.setText("Checking through su…");
+        ModuleApp.IO.execute(() -> {
+            SystemTools.State state = SystemTools.check(this);
+            main.post(() -> {
+                setRootButtons(true);
+                systemText.setText(state.format());
+                refresh();
+            });
+        });
+    }
+
+    private void confirmCompile(boolean speed) {
+        String message = speed
+                ? "Compiles all of System UI to machine code (cmd package compile -m speed -f com.android.systemui). "
+                        + "Takes up to a minute, uses a little more storage, and applies after System UI restarts. "
+                        + "Expect a small or no change on the shade's hot path, which Samsung's default already compiles. "
+                        + "Needs root. Revert any time."
+                : "Returns System UI to Samsung's default compilation (speed-profile, from usage profiles). "
+                        + "Applies after System UI restarts. Needs root.";
+        new AlertDialog.Builder(this)
+                .setTitle(speed ? "Compile System UI (speed)?" : "Revert to Samsung's default?")
+                .setMessage(message)
+                .setPositiveButton(speed ? "Compile" : "Revert", (d, w) -> {
+                    setRootButtons(false);
+                    systemText.setText((speed ? "Compiling" : "Reverting") + " System UI… this can take a minute.");
+                    ModuleApp.IO.execute(() -> {
+                        String error = SystemTools.compile(speed);
+                        SystemTools.State state = error == null ? SystemTools.check(this) : null;
+                        main.post(() -> {
+                            setRootButtons(true);
+                            if (error != null) {
+                                systemText.setText("Failed: " + error);
+                                return;
+                            }
+                            systemText.setText(state.format() + "\n\nDone. Restart System UI to load the new code.");
+                            confirmRestart();
+                        });
+                    });
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void buildDiagnostics(LinearLayout pane) {
         LinearLayout logging = v.card(pane, "Profiling and logging");
         profilingSwitch = v.toggle(logging, "Profiling probes",
                 "Times shade frames and key System UI methods. Hooks only while on; adds a few µs per call.");
@@ -372,9 +592,17 @@ public final class MainActivity extends Activity {
             Diagnostics.FrameworkInfo fw = Diagnostics.framework();
             StatusStore.Report report = StatusStore.load(this);
             ModuleConfig config = store.load();
-            StatusEvaluator.Verdict verdict = StatusEvaluator.evaluate(Diagnostics.input(fw, report, config));
+            StatusEvaluator.Input input = Diagnostics.input(fw, report, config);
+            SystemTools.fill(input, this);
+            StatusEvaluator.Verdict verdict = StatusEvaluator.evaluate(input);
             String device = Diagnostics.deviceInfo(this, report, fw);
-            main.post(() -> render(fw, report, config, verdict, device));
+            List<String> customizers = input.samsungCustomizers;
+            main.post(() -> {
+                render(fw, report, config, verdict, device);
+                if (customizerText != null) customizerText.setText(customizers.isEmpty()
+                        ? "None of QuickStar, Theme Park or Good Lock is installed."
+                        : "Installed: " + String.join(", ", customizers) + ". Keep their panel settings the same between benchmark runs.");
+            });
         });
     }
 
@@ -396,6 +624,8 @@ public final class MainActivity extends Activity {
         waveStatus.setText(moduleStatus(report, HookTargets.WAVE_HOOKS));
         blurStatus.setText(moduleStatus(report, List.of(HookTargets.BLUR_RADIUS)) + extraLine(report, "Panel blur"));
         colorsStatus.setText(moduleStatus(report, List.of(HookTargets.MEDIA_COLOR_CACHE)) + extraLine(report, "Album-art"));
+        waveFpsStatus.setText(moduleStatus(report, HookTargets.WAVE_RATE_HOOKS) + extraLine(report, "Wave frame rate"));
+        animStatus.setText(moduleStatus(report, List.of(HookTargets.ANIM_SCALE)) + extraLine(report, "Animation duration"));
         shadeText.setText(Diagnostics.shadeText(report));
         timingsText.setText(Diagnostics.timingsText(report));
         renderBench(report);
@@ -454,13 +684,15 @@ public final class MainActivity extends Activity {
         legacySeek.setProgress(config.legacyStep - ModuleConfig.MIN_LEGACY_STEP);
         colorfulSeek.setProgress(config.colorfulStep - ModuleConfig.MIN_COLORFUL_STEP);
         blurSeek.setProgress(config.blurScale / 5);
+        waveFpsSeek.setProgress(waveFpsIndex(config.waveFps));
+        animSeek.setProgress((config.animScale - ModuleConfig.MIN_ANIM_SCALE) / 5);
         for (Map.Entry<String, CheckBox> entry : logModules.entrySet()) {
             entry.getValue().setChecked(config.verboseModules.contains(entry.getKey()));
             entry.getValue().setEnabled(config.verbose);
         }
         binding = false;
 
-        for (View control : List.of(waveSwitch, blurSwitch, colorsSwitch, legacySeek, colorfulSeek, blurSeek)) {
+        for (View control : List.of(waveSwitch, blurSwitch, colorsSwitch, legacySeek, colorfulSeek, blurSeek, waveFpsSeek, animSeek)) {
             control.setEnabled(config.enabled);
         }
         legacySeek.setEnabled(config.enabled && config.mediaWave);
@@ -469,6 +701,27 @@ public final class MainActivity extends Activity {
         legacyLabel.setText(legacyText(config.legacyStep));
         colorfulLabel.setText(colorfulText(config.colorfulStep));
         blurLabel.setText(blurText(config.blurScale));
+        waveFpsLabel.setText(waveFpsText(config.waveFps));
+        animLabel.setText(animText(config.animScale));
+    }
+
+    private static int waveFpsIndex(int fps) {
+        int best = 0;
+        for (int i = 0; i < ModuleConfig.WAVE_FPS_CHOICES.length; i++) {
+            int choice = ModuleConfig.WAVE_FPS_CHOICES[i];
+            if (choice == fps) return i;
+            if (fps > 0 && choice > 0 && Math.abs(choice - fps) < Math.abs(ModuleConfig.WAVE_FPS_CHOICES[best] - fps)) best = i;
+        }
+        return fps <= 0 ? 0 : best;
+    }
+
+    private static String waveFpsText(int fps) {
+        return fps <= 0 ? "Wave redraws: every display frame (stock)"
+                : "Wave redraws: at most " + fps + " fps  (on 120 Hz: every " + Math.max(1, Math.round(120f / fps)) + " frames)";
+    }
+
+    private static String animText(int percent) {
+        return "Animation duration: " + percent + "% of the system setting" + (percent >= 100 ? " (stock)" : "");
     }
 
     private static String legacyText(int step) {
@@ -627,6 +880,7 @@ public final class MainActivity extends Activity {
                 }
                 if (report == null) report = StatusStore.load(this);
                 StatusEvaluator.Input in = Diagnostics.input(fw, report, config);
+                SystemTools.fill(in, this);
                 in.pingAttempted = true;
                 in.pingRoundTripMs = roundTrip;
                 in.pingTimeoutMs = HEALTH_TIMEOUT_MS;
@@ -790,7 +1044,9 @@ public final class MainActivity extends Activity {
     private String reportText() {
         StatusEvaluator.Verdict verdict = lastVerdict != null ? lastVerdict
                 : StatusEvaluator.evaluate(Diagnostics.input(lastFramework, lastReport, lastConfig));
-        return Diagnostics.fullReport(this, lastFramework, lastReport, lastConfig, verdict);
+        SystemTools.State system = SystemTools.load(this);
+        return Diagnostics.fullReport(this, lastFramework, lastReport, lastConfig, verdict)
+                + (system == null ? "" : "\n\nSystem UI process (last root check)\n" + system.format());
     }
 
     private void showLogs() {

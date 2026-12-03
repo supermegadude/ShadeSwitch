@@ -13,8 +13,8 @@ android {
         // One UI 4 (Android 12) and later; the S23 Ultra shipped with One UI 5.1 (Android 13).
         minSdk = 31
         targetSdk = 37
-        versionCode = 6
-        versionName = "1.0.2"
+        versionCode = 7
+        versionName = "1.1.0"
     }
 
     buildTypes {

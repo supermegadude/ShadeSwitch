@@ -28,11 +28,14 @@ public final class HookTargets {
     public static final String MOD_MEDIA_WAVE = "media_wave";
     public static final String MOD_BLUR = "window_blur";
     public static final String MOD_MEDIA_COLORS = "media_colors";
+    public static final String MOD_WAVE_RATE = "wave_rate";
+    public static final String MOD_ANIMATION = "animation";
     public static final String MOD_PROBES = "probes";
     public static final String MOD_CORE = "core";
 
     /** Modules whose debug lines can be switched on individually (verbose_modules). */
-    public static final List<String> LOGGABLE_MODULES = List.of(MOD_MEDIA_WAVE, MOD_BLUR, MOD_MEDIA_COLORS, MOD_PROBES, MOD_CORE);
+    public static final List<String> LOGGABLE_MODULES = List.of(
+            MOD_MEDIA_WAVE, MOD_WAVE_RATE, MOD_BLUR, MOD_MEDIA_COLORS, MOD_ANIMATION, MOD_PROBES, MOD_CORE);
 
     // ---------------------------------------------------------------- hook ids
 
@@ -41,6 +44,9 @@ public final class HookTargets {
     public static final String COLORFUL_UPDATES = "colorful-wave-style-updates";
     public static final String BLUR_RADIUS = "window-blur-radius";
     public static final String MEDIA_COLOR_CACHE = "media-color-cache";
+    public static final String WAVE_RATE_VIEW = "wave-frame-rate-view";
+    public static final String WAVE_RATE_SEEKBAR = "wave-frame-rate-seekbar";
+    public static final String ANIM_SCALE = "animator-duration-scale";
     public static final String LEGACY_DRAW = "legacy-wave-draw-profiler";
     public static final String COLORFUL_DRAW = "colorful-wave-draw-profiler";
     public static final String PROBE_SHADE_FRAMES = "probe-shade-frames";
@@ -50,6 +56,9 @@ public final class HookTargets {
     public static final String PROBE_WINDOW_MEASURE = "probe-shade-window-measure";
     public static final String PROBE_QP_BLUR = "probe-qp-blur";
     public static final String PROBE_QS_EXPANSION = "probe-qs-expansion";
+    public static final String PROBE_TILE_REFRESH = "probe-tile-refresh";
+    public static final String PROBE_TILE_BIND = "probe-tile-service-bind";
+    public static final String PROBE_WAVE_SEEKBAR_DRAW = "probe-wave-seekbar-draw";
     /** Timing key (not a separate hook): colour extraction measured inside the cache hook. */
     public static final String TIMING_COLOR_EXTRACT = "media-color-extract";
     public static final String CONTEXT_CAPTURE = "systemui-context-capture";
@@ -58,7 +67,10 @@ public final class HookTargets {
     public static final List<String> WAVE_HOOKS = List.of(LEGACY_WAVE, COLORFUL_STYLE, COLORFUL_UPDATES);
     /** Hooks that change System UI behaviour (as opposed to measuring it). */
     public static final List<String> OPTIMIZATION_HOOKS = List.of(
-            LEGACY_WAVE, COLORFUL_STYLE, COLORFUL_UPDATES, BLUR_RADIUS, MEDIA_COLOR_CACHE);
+            LEGACY_WAVE, COLORFUL_STYLE, COLORFUL_UPDATES, WAVE_RATE_VIEW, WAVE_RATE_SEEKBAR,
+            BLUR_RADIUS, MEDIA_COLOR_CACHE, ANIM_SCALE);
+    /** Hooks whose attachment means the wave frame-rate cap can take effect. */
+    public static final List<String> WAVE_RATE_HOOKS = List.of(WAVE_RATE_VIEW, WAVE_RATE_SEEKBAR);
 
     // ---------------------------------------------------------------- classes and members
 
@@ -78,6 +90,33 @@ public final class HookTargets {
     public static final String STEP_FIELD = "stepX";
     public static final String WAVE_STYLES_FIELD = "waveStyles";
     public static final String SET_WAVE_STYLES = "setWaveStyles";
+
+    /**
+     * Colourful wave (One UI 9), S23U dex classes2. While music plays the wave redraws on every
+     * display frame through three paths: the view's Choreographer loop
+     * ({@code frameCallback.doFrame} → {@code invalidate()}), the drawable's spring and level changes
+     * ({@code invalidateSelf()}), and {@code MultiWaveAreaTrackRenderer.onDraw}, which ends with
+     * {@code if (motionActivity > 0) view.invalidate()}. Measured: about one draw per frame at
+     * 120 Hz with the panel open, ~215 µs of UI-thread time each. The wave's phase comes from
+     * {@code System.nanoTime()}, so drawing it less often keeps its speed.
+     *
+     * <p>The cap hooks the two draw entry points: the seekbar's progress drawable
+     * {@code draw(Canvas)} and {@code WaveView.onDraw(Canvas)}.
+     */
+    public static final List<String> WAVE_SEEKBAR_DRAWABLE = List.of(
+            "com.android.systemui.media.colorfulwave.WaveSeekbarProgressDrawable");
+    public static final List<String> WAVE_VIEW = List.of(
+            "com.android.systemui.media.colorfulwave.WaveView");
+    public static final String INVALIDATE_SELF = "invalidateSelf";
+    public static final String WAVE_PLAYING_FIELD = "isWavePlaying";
+
+    /**
+     * Animator duration scale for the System UI process: {@code ValueAnimator.setDurationScale(float)}
+     * (framework, public static, hidden). WindowManagerGlobal calls it with the system setting at
+     * start and on every change; the backing field {@code sDurationScale} is a plain (non-final) static.
+     */
+    public static final String VALUE_ANIMATOR = "android.animation.ValueAnimator";
+    public static final String SET_DURATION_SCALE = "setDurationScale";
 
     /**
      * Quick panel window blur. {@code getSemBlurInfoBuilder(int radius)} builds the SemBlurInfo for
@@ -129,9 +168,17 @@ public final class HookTargets {
             .builder(MEDIA_COLOR_CACHE, "MediaShaderColorExtractor")
             .method(EXTRACT_COLORS_METHOD, "android.graphics.drawable.Drawable").build();
 
+    public static final ClassContract CONTRACT_WAVE_VIEW = ClassContract
+            .builder(WAVE_RATE_VIEW, "WaveView")
+            .field(WAVE_PLAYING_FIELD).method("onDraw", "android.graphics.Canvas").build();
+    public static final ClassContract CONTRACT_WAVE_DRAWABLE = ClassContract
+            .builder(WAVE_RATE_SEEKBAR, "WaveSeekbarProgressDrawable")
+            .method(INVALIDATE_SELF).method("draw", "android.graphics.Canvas").build();
+
     /** Every contract the dex scan looks for, in one pass. */
     public static final List<ClassContract> CONTRACTS = List.of(CONTRACT_LEGACY_RENDERER, CONTRACT_WAVE_STYLE,
-            CONTRACT_COLORFUL_RENDERER, CONTRACT_BLUR_INTERACTOR, CONTRACT_COLOR_EXTRACTOR);
+            CONTRACT_COLORFUL_RENDERER, CONTRACT_BLUR_INTERACTOR, CONTRACT_COLOR_EXTRACTOR,
+            CONTRACT_WAVE_VIEW, CONTRACT_WAVE_DRAWABLE);
     /** Only classes under this descriptor prefix are considered by the scan. */
     public static final String SCAN_DESCRIPTOR_PREFIX = "Lcom/android/systemui/";
 
@@ -160,7 +207,14 @@ public final class HookTargets {
             new Probe(PROBE_WINDOW_MEASURE,
                     List.of("com.android.systemui.shade.NotificationShadeWindowView"), "onMeasure", 2),
             new Probe(PROBE_QP_BLUR, List.of("com.android.systemui.blur.SecQpBlurController"), "doBlur", 2),
-            new Probe(PROBE_QS_EXPANSION, List.of("com.android.systemui.qs.QSImpl"), "setQsExpansion", 4));
+            new Probe(PROBE_QS_EXPANSION, List.of("com.android.systemui.qs.QSImpl"), "setQsExpansion", 4),
+            // Layer 3, measurement only: tile state refresh (tile background looper) and custom
+            // TileService bind/unbind (binder). Verified in the S23U dex (classes3).
+            new Probe(PROBE_TILE_REFRESH, List.of("com.android.systemui.qs.tileimpl.QSTileImpl"), "handleRefreshState", 1),
+            new Probe(PROBE_TILE_BIND, List.of("com.android.systemui.qs.external.TileLifecycleManager"),
+                    "executeSetBindService", 1),
+            // Every real redraw of the One UI 9 seekbar wave, whatever invalidated it.
+            new Probe(PROBE_WAVE_SEEKBAR_DRAW, WAVE_SEEKBAR_DRAWABLE, "draw", 1));
 
     // ---------------------------------------------------------------- catalogue
 
@@ -169,8 +223,8 @@ public final class HookTargets {
 
     static {
         List<String> all = new ArrayList<>(List.of(
-                LEGACY_WAVE, COLORFUL_STYLE, COLORFUL_UPDATES, BLUR_RADIUS, MEDIA_COLOR_CACHE,
-                PROBE_SHADE_FRAMES, PROBE_LAYOUT_REQUESTS, LEGACY_DRAW, COLORFUL_DRAW));
+                LEGACY_WAVE, COLORFUL_STYLE, COLORFUL_UPDATES, WAVE_RATE_VIEW, WAVE_RATE_SEEKBAR,
+                BLUR_RADIUS, MEDIA_COLOR_CACHE, ANIM_SCALE, PROBE_SHADE_FRAMES, PROBE_LAYOUT_REQUESTS, LEGACY_DRAW, COLORFUL_DRAW));
         for (Probe probe : METHOD_PROBES) all.add(probe.id);
         all.add(CONTEXT_CAPTURE);
         ALL = Collections.unmodifiableList(all);
@@ -180,6 +234,8 @@ public final class HookTargets {
         return switch (id) {
             case LEGACY_WAVE, COLORFUL_STYLE, COLORFUL_UPDATES -> MOD_MEDIA_WAVE;
             case BLUR_RADIUS -> MOD_BLUR;
+            case WAVE_RATE_VIEW, WAVE_RATE_SEEKBAR -> MOD_WAVE_RATE;
+            case ANIM_SCALE -> MOD_ANIMATION;
             case MEDIA_COLOR_CACHE, TIMING_COLOR_EXTRACT -> MOD_MEDIA_COLORS;
             case CONTEXT_CAPTURE -> MOD_CORE;
             default -> MOD_PROBES;
@@ -190,6 +246,8 @@ public final class HookTargets {
         return switch (module) {
             case MOD_MEDIA_WAVE -> "Media wave sampling";
             case MOD_BLUR -> "Panel blur radius";
+            case MOD_WAVE_RATE -> "Media wave frame rate";
+            case MOD_ANIMATION -> "Animation speed";
             case MOD_MEDIA_COLORS -> "Album-art colour cache";
             case MOD_PROBES -> "Profiling probes";
             case MOD_CORE -> "Core (status reporting)";
@@ -203,6 +261,12 @@ public final class HookTargets {
             case COLORFUL_STYLE -> "Colourful media wave (stepX)";
             case COLORFUL_UPDATES -> "Colourful style updates";
             case BLUR_RADIUS -> "Panel window blur radius";
+            case WAVE_RATE_VIEW -> "Colourful wave frame-rate cap (WaveView)";
+            case WAVE_RATE_SEEKBAR -> "Colourful wave frame-rate cap (seekbar)";
+            case PROBE_WAVE_SEEKBAR_DRAW -> "Wave seekbar draw (every redraw)";
+            case ANIM_SCALE -> "System UI animator duration scale";
+            case PROBE_TILE_REFRESH -> "Tile state refresh (handleRefreshState)";
+            case PROBE_TILE_BIND -> "Custom tile service bind/unbind";
             case MEDIA_COLOR_CACHE -> "Album-art colour extraction cache";
             case TIMING_COLOR_EXTRACT -> "Album-art colour extraction";
             case LEGACY_DRAW -> "Legacy wave draw";
@@ -229,6 +293,9 @@ public final class HookTargets {
             case COLORFUL_STYLE -> simple(COLORFUL_WAVE_STYLE.get(0)) + ".<init>";
             case COLORFUL_UPDATES -> simple(COLORFUL_RENDERER.get(0)) + "." + SET_WAVE_STYLES;
             case BLUR_RADIUS -> simple(BLUR_INTERACTOR.get(0)) + "." + BLUR_BUILDER_METHOD;
+            case WAVE_RATE_VIEW -> simple(WAVE_VIEW.get(0)) + ".onDraw";
+            case WAVE_RATE_SEEKBAR -> simple(WAVE_SEEKBAR_DRAWABLE.get(0)) + ".draw";
+            case ANIM_SCALE -> "ValueAnimator." + SET_DURATION_SCALE;
             case MEDIA_COLOR_CACHE -> simple(MEDIA_COLOR_EXTRACTOR.get(0)) + "." + EXTRACT_COLORS_METHOD;
             case LEGACY_DRAW -> simple(LEGACY_DRAW_OWNER.get(0)) + ".draw";
             case COLORFUL_DRAW -> simple(COLORFUL_RENDERER.get(0)) + ".onDraw";

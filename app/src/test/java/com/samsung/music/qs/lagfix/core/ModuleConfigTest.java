@@ -169,4 +169,36 @@ public class ModuleConfigTest {
         assertThrows(IllegalArgumentException.class, () -> ModuleConfig.parseAssignment("blur_scale=101"));
         assertThrows(IllegalArgumentException.class, () -> ModuleConfig.parseAssignment("opt_media_colors=1"));
     }
+
+    @Test
+    public void waveFpsAndAnimationScale() {
+        assertEquals(ModuleConfig.DEFAULT_WAVE_FPS, ModuleConfig.DEFAULTS.waveFps);
+        assertEquals(100, ModuleConfig.DEFAULTS.animScale);
+        assertTrue(ModuleConfig.DEFAULTS.waveFpsActive());
+        assertFalse(ModuleConfig.DEFAULTS.animScaleActive());
+        // 0 = stock; other values clamp into 20..60
+        assertEquals(0, ModuleConfig.builder().waveFps(-5).build().waveFps);
+        assertEquals(20, ModuleConfig.builder().waveFps(3).build().waveFps);
+        assertEquals(60, ModuleConfig.builder().waveFps(144).build().waveFps);
+        assertFalse(ModuleConfig.builder().waveFps(0).build().waveFpsActive());
+        assertEquals(50, ModuleConfig.builder().animScale(10).build().animScale);
+        assertTrue(ModuleConfig.builder().animScale(75).build().animScaleActive());
+        assertFalse(ModuleConfig.builder().animScale(75).enabled(false).build().animScaleActive());
+        assertFalse(ModuleConfig.builder().waveFps(30).enabled(false).build().waveFpsActive());
+        ModuleConfig parsed = ModuleConfig.from(java.util.Map.of(ModuleConfig.KEY_WAVE_FPS, "30", ModuleConfig.KEY_ANIM_SCALE, 80));
+        assertEquals(30, parsed.waveFps);
+        assertEquals(80, parsed.animScale);
+        assertTrue(parsed.effectDiffersFrom(ModuleConfig.DEFAULTS));
+        assertEquals(parsed, ModuleConfig.from(parsed.toMap()));
+    }
+
+    @Test
+    public void parsesNewAdbAssignments() {
+        assertEquals(0, ModuleConfig.parseAssignment("wave_fps=0").value);
+        assertEquals(40, ModuleConfig.parseAssignment("wave_fps=40").value);
+        assertEquals(75, ModuleConfig.parseAssignment("anim_scale=75").value);
+        org.junit.Assert.assertThrows(IllegalArgumentException.class, () -> ModuleConfig.parseAssignment("wave_fps=10"));
+        org.junit.Assert.assertThrows(IllegalArgumentException.class, () -> ModuleConfig.parseAssignment("anim_scale=40"));
+        org.junit.Assert.assertThrows(IllegalArgumentException.class, () -> ModuleConfig.parseAssignment("anim_scale=fast"));
+    }
 }

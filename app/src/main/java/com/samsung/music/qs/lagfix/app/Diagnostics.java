@@ -198,6 +198,8 @@ public final class Diagnostics {
         return switch (id) {
             case HookTargets.BLUR_RADIUS -> "radius changes";
             case HookTargets.MEDIA_COLOR_CACHE -> "cache hits";
+            case HookTargets.WAVE_RATE_VIEW, HookTargets.WAVE_RATE_SEEKBAR -> "frames replayed";
+            case HookTargets.ANIM_SCALE -> "scale changes";
             default -> "stepX writes";
         };
     }
@@ -223,6 +225,21 @@ public final class Diagnostics {
         if (originList != null && originList.length() > 0) {
             sb.append("Who requests shade layouts (sampled):\n");
             for (int i = 0; i < originList.length(); i++) sb.append("  ").append(originList.optString(i)).append('\n');
+        }
+        JSONObject rate = report.extras(HookTargets.MOD_WAVE_RATE);
+        if (rate != null && rate.optLong("redraws") + rate.optLong("replays") > 0) {
+            long redraws = rate.optLong("redraws");
+            long replays = rate.optLong("replays");
+            sb.append(String.format(Locale.US, "Wave frame rate: %d computed, %d replayed (%.0f%% of wave frames skip Samsung's path code)",
+                    redraws, replays, 100.0 * replays / (redraws + replays)));
+            long vsync = rate.optLong("vsync_us", -1);
+            if (vsync > 0) sb.append(String.format(Locale.US, " at %.0f Hz", 1_000_000.0 / vsync));
+            sb.append('\n');
+        }
+        JSONObject anim = report.extras(HookTargets.MOD_ANIMATION);
+        if (anim != null && anim.optDouble("system_scale", -1) >= 0) {
+            sb.append(String.format(Locale.US, "Animation duration scale in System UI: %.2f (system setting %.2f)%n",
+                    anim.optDouble("effective_scale"), anim.optDouble("system_scale")));
         }
         JSONObject colors = report.extras(HookTargets.MOD_MEDIA_COLORS);
         if (colors != null) {

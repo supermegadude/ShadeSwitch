@@ -17,12 +17,15 @@ An LSPosed module (modern **libxposed API 102**) that cuts the work System UI do
 Quick Settings / notification shade is open on Samsung One UI, plus a companion app to check
 that it is running, pick a preset, tune each optimisation and measure the result on your own phone.
 
-- **Independent hook modules**, each switchable live with no reboot: media-wave sampling,
-  panel blur radius, album-art colour caching.
-- **Probes that only measure** the shade (frame pacing, layout passes, who keeps re-laying out
-  the shade), attached only while profiling is on.
-- **Basic mode** with four presets and a one-tap Quick Health Check. **Advanced mode** with
-  per-module controls, a Hook Inspector, a before/after benchmark and exportable logs.
+- **Independent hook modules**, each switchable live with no reboot: media-wave sampling, a
+  media-wave frame-rate cap, album-art colour caching, panel blur radius and System UI animation speed.
+- **Probes that only measure** the shade (frame pacing, layout passes, tile refresh and tile-service
+  binding, who keeps re-laying out the shade), attached only while profiling is on.
+- **Root tools (optional):** check System UI's AOT compile state and low-memory protection, and
+  compile it with `speed` (with a one-tap revert).
+- **Basic mode** with five presets and a one-tap Quick Health Check. **Advanced mode** groups every
+  item of the [seven-layer audit](#the-seven-layer-audit) into collapsible sections with search,
+  per-section reset, a Hook Inspector, a before/after benchmark and exportable logs.
 
 Primary test device: **Galaxy S23 Ultra** (SM-S918U1), One UI 9.0, Android 17. Other One UI 9
 devices are supported through the same System UI classes plus a structural fallback (below); reports
@@ -33,13 +36,14 @@ from other models are very welcome.
 | --- | --- |
 | [Samsung QS Lag Fix](https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix) (originally for UN1CA) | The original optimisation: raise `stepX` in Samsung's `MultiWaveAreaTrackRenderer` so the media wave samples fewer points per frame |
 | [cybr47/ShadeSwitch](https://github.com/cybr47/ShadeSwitch) by **cybr47** (direct upstream of this fork) | ShadeSwitch's base implementation: the move to libxposed API 102, One UI 9 colourful-wave support, CI and packaging |
-| This fork ([supermegadude/ShadeSwitch](https://github.com/supermegadude/ShadeSwitch)) | Rebuilt as independent hook modules; added panel blur and album-art colour optimisations, structural hook resolution for One UI 9 builds, profiling probes, the companion app (presets, Quick Health Check, benchmark, Hook Inspector, logs), and the research below |
+| This fork ([supermegadude/ShadeSwitch](https://github.com/supermegadude/ShadeSwitch)) | Rebuilt as independent hook modules; added the wave frame-rate cap, panel blur, animation speed and album-art colour optimisations, the seven-layer audit, root AOT tools, structural hook resolution for One UI 9 builds, profiling probes, the companion app (presets, Quick Health Check, benchmark, Hook Inspector, logs), and the research below |
 
 All three are Apache License 2.0. Upstream's [NOTICE](NOTICE) is kept unchanged, with this fork's
 modification notice added. The app's **About and credits** card links to all three.
 
 > Honest expectations: on the S23 Ultra the module measurably reduces the work it targets
-> (wave drawing −34…−43%, fewer missed frames on System UI's main thread), but whole-pipeline
+> (each wave draw −34…−43%, half as many wave draws with the 60 fps cap, fewer missed frames on
+> System UI's main thread), but whole-pipeline
 > jank measured with `gfxinfo` did not change. Most shade cost is Samsung's own layout and
 > rendering, and on the test phone the biggest avoidable cost came from **another Xposed
 > module**. The app shows you which one. See [Findings](#what-actually-makes-quick-settings-lag).
@@ -79,13 +83,61 @@ code is labelled with its package). Check your own phone the same way.
 | Measurement | Stock | ShadeSwitch | Change |
 | --- | --- | --- | --- |
 | Colourful wave `onDraw`, mean / p95 | 182 / 499 µs | 104 / 178 µs | −43% / −64% |
-| Panel blur radius on expand | 250 | 125 (Maximum smoothness) | −50% |
+| Wave renderer draws in 8 s with Quick Settings open (120 Hz) | 1228 | 611 at 60 fps, 300 at 30 fps | −50% / −75% |
+| System UI animator duration scale (system setting 0.5) | 0.5 | 0.375 at 75% | −25% animation time |
+| Panel blur radius on expand | 250 | 125 (Ultra performance) | −50% |
 | Missed vsyncs on System UI's UI thread while the shade moves | 13.9% | 10.1–11.1% | fewer |
 | UI-thread frame interval p95 | 18.9 ms | 16.7 ms | −12% |
 | Whole pipeline (`gfxinfo` janky frames, 15 pulls) | 14.48% | 14.75% | within noise (no gain) |
 
 Treat this as "less work", not "lag fixed". Results depend on the phone, firmware, media app,
 wallpaper and other modules. Measure with the built-in benchmark.
+
+## The seven-layer audit
+Every mechanism that could plausibly cut Quick Settings work was looked at on the S23 Ultra
+(One UI 9.0, System UI 17): in the device's System UI and framework dex, with stack samples, and with
+the module's own probes. Each one is either **optimised**, **measured** (a probe, no behaviour change),
+a **root tool / status row**, or **not offered** with the reason. The same list, with technical
+details and evidence, is in the app (Advanced) and in `core/OptimizationCatalog.java`.
+
+| Layer | Item | ShadeSwitch | Impact | Visible change | Why / evidence (S23U) |
+| --- | --- | --- | --- | --- | --- |
+| 1 Media | Wave sampling (`stepX`) | **Optimises** | Medium | None | Each wave draw −34…−43% mean, −39…−64% p95 |
+| 1 Media | Wave frame-rate cap (60/40/30/20 fps) | **Optimises** | Medium | Minimal | Samsung's renderer runs 50% (60 fps) / 75% (30 fps) less often; in-between frames replay the last recording |
+| 1 Media | Album-art colour cache | **Optimises** | Subtle | None | Colour extraction was 0.4% of main-thread samples |
+| 1 Media | Album-art decode / Palette throttling | Not offered | — | — | Decoding runs on background executors; nothing on the frame path |
+| 2 Blur | Panel blur radius | **Optimises** | Medium | Noticeable | Radius 250 → 125 at 50%; GPU / SurfaceFlinger cost scales with radius |
+| 2 Blur | Blur downsampling | Not offered | — | — | `setCanvasScale` applies only to canvas blur; the panel uses window blur (`Builder(0)`) |
+| 2 Blur | Static scrim while dragging | Not offered | — | — | The blur would jump at the end of a drag; 0% blur gives a plain scrim instead |
+| 3 Tiles | Tile state refresh | Measures | — | — | 132 refreshes in 3 pulls, mean 0.46 ms, p95 1.3 ms, on the tiles' background looper |
+| 3 Tiles | Tile service binding | Measures | — | — | 2 binds in 3 pulls, ~8 µs each |
+| 3 Tiles | Tile cache TTL / debounce | Not offered | — | — | 0.2% of main-thread time; would show toggles in a stale state |
+| 4 Views | Layout cascade tracing | Measures | — | — | Found another module re-laying out the closed shade ~1.2×/s (~18 ms each) |
+| 4 Views | Hardware layers | Not offered | — | — | The panel already reuses display lists; the media card redraws every frame, so a layer adds a pass |
+| 4 Views | Skipping measure / layout passes | Not offered | — | — | Leaves half-drawn or stuck panels |
+| 4 Views | Hiding footer / panel elements | Not offered | — | — | Changes the panel; QuickStar (Good Lock) does this safely |
+| 5 Animation | System UI animation speed (50–100%) | **Optimises** | Medium | Noticeable | Process-local: 75% turns the system's 0.5 scale into 0.375 for System UI only |
+| 5 Animation | Shade frame pacing | Measures | — | — | Missed vsyncs 13.9% → 10.1–11.1% (Stock vs Smooth) |
+| 6 Samsung | Good Lock / QuickStar / Theme Park | Status | — | — | Detected and shown, since they change the panel too |
+| 6 Samsung | Dynamic colour (Monet) caching | Not offered | — | — | Computed on wallpaper / theme change, not per pull |
+| 7 System (root) | AOT compile `speed` / revert | Root tool | Subtle | None | Stock is `speed-profile`; hooks keep working under `speed` (checked) |
+| 7 System (root) | Low-memory protection | Status | — | — | `oom_score_adj` −800 (persistent process): nothing to improve |
+| 7 System (root) | Raising priority / cgroups | Not offered | — | — | ActivityManager already moves System UI between cpusets and would overwrite it |
+| 7 System | HWUI renderer properties | Status | — | — | `skiavk`; read at startup, wrong values can break drawing |
+
+**Root, not Shizuku.** Every LSPosed / Vector install already has root, and Shizuku's shell identity
+can't read System UI's process files, so the Layer 7 tools use `su` only and ask before running.
+
+**What was learned along the way:**
+- One UI 9's colourful wave redraws itself every frame from two places: `WaveSeekbar`'s
+  Choreographer callback, and `MultiWaveAreaTrackRenderer.onDraw`, which invalidates again while its
+  spring moves. Gating only the callback changed nothing; the cap therefore wraps the draw itself and
+  replays a recorded `RenderNode` on the in-between frames. Phase is time-based, so the motion keeps
+  its speed at a lower frame rate.
+- System UI makes up to ~2,200 view invalidations a second under load, so the module never hooks
+  invalidation globally.
+- `SecSeekBarObserver.onChanged` (the media seek bar position) runs about 12 times a second at about
+  0.7 ms each; it updates the position and is left alone.
 
 ## Features
 ### Basic mode
@@ -95,19 +147,29 @@ wallpaper and other modules. Measure with the built-in benchmark.
   restart System UI when needed and asks first.
 - **Presets.** Each card lists what changes and the trade-off.
 
-| Preset | Wave step (legacy / colourful) | Panel blur | Colour cache | Trade-off |
-| --- | --- | --- | --- | --- |
-| **Balanced** (default) | 10 / 8 | Samsung's | on | Wave slightly less detailed up close |
-| **Maximum smoothness** | 16 / 8 | 50% of Samsung's radius | on | Wallpaper behind the panel looks less blurred |
-| **Battery + performance** | 20 / 8 | 25% | on | Busy wallpapers show through more |
-| **Stock / Off** | 2 / 2 (Samsung's) | Samsung's | off | Stock performance. Hooks stay loaded, so switching back needs no restart. |
+| Preset | Wave step (legacy / colourful) | Wave fps | Panel blur | Animations | Colour cache | Trade-off |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Zero visual loss** | 10 / 8 | Samsung's (every frame) | Samsung's | Samsung's | on | None visible |
+| **Balanced** (default) | 10 / 8 | 60 | Samsung's | Samsung's | on | On 120 Hz the wave moves at 60 fps; the panel still runs at full rate |
+| **Ultra performance** | 16 / 8 | 60 | 50% of Samsung's radius | 75% of the time | on | Less blur behind the panel, visibly quicker animations |
+| **Battery + smooth** | 20 / 8 | 30 | 25% | 85% | on | The wave moves less fluidly; busy wallpapers show through more |
+| **Stock / Off** | 2 / 2 (Samsung's) | Samsung's | Samsung's | Samsung's | off | Stock performance. Hooks stay loaded, so switching back needs no restart. |
+
+Coming from 1.0: settings saved from 1.0's *Maximum smoothness* now show as **Custom**, because the
+presets gained the wave cap and animation speed. Pick a preset again to update them.
 
 - **Run Quick Health Check:** pings System UI, times the round trip, confirms System UI runs
-  this build with the app's current settings, and lists pass / warn / fail for each module.
-  Copy the result to share it.
+  this build with the app's current settings, and lists pass / warn / fail per layer (L1 media …
+  L7 system). Layer 6 lists Good Lock / QuickStar / Theme Park and overlays on System UI. Layer 7
+  shows System UI's AOT state (`speed-profile` vs `speed`, or `verify` if it isn't compiled) and
+  low-memory protection after a root check. Copy the result to share it.
 - **This phone:** model, Android, One UI, firmware, System UI version, framework.
 
 ### Advanced mode
+Items are grouped by audit layer in collapsible sections (open state is remembered), with a search
+box (matches titles, descriptions and technical details), **Expand all / Collapse all**, **Reset all to
+Balanced** and a **Reset category to default** button per layer. Every item shows its kind, impact
+and visible-change badges, a plain description and a **Technical details** toggle with the evidence.
 Any change here switches the preset label to **Custom**. Picking a preset updates every control.
 
 | Control | Range | Effect |
@@ -116,8 +178,11 @@ Any change here switches the preset label to **Custom**. Picking a preset update
 | Media wave sampling | on / off | Raises `stepX` of the legacy and colourful wave renderers. Values Samsung already set higher are kept; switching off restores originals on live instances. |
 | Legacy wave step | 2–32 (stock 2) | Points sampled every N px on the older renderer |
 | Colourful wave step | 1–8 (stock 2) | System UI clamps this renderer at 8 |
+| Wave frame-rate cap | Samsung's, 60, 40, 30, 20 fps | One UI 9 colourful wave only. In-between frames replay the last recorded drawing; touch, scrolling and the panel keep the full refresh rate |
 | Panel blur radius | on / off, 0–100% in 5% steps | Scales the quick panel window blur radius from the next expansion. A radius of 0 (blur blocked, e.g. power saving) is left alone. |
 | Album-art colour cache | on / off | Reuses the extracted palette while the artwork bitmap is unchanged (weak, identity-keyed). Switching off clears the cache. |
+| Animation speed | 50–100% (stock 100) | Multiplies the animator duration scale inside System UI only; the global setting is untouched. 0 (animations off) stays 0 |
+| AOT compile (root) | Check / Compile (speed) / Revert | Runs `cmd package compile -m speed` (or `speed-profile` to revert) for System UI after a confirmation, then offers a System UI restart |
 | Profiling probes | on / off | Attaches the measuring hooks; removes them when off |
 | Verbose logging | on / off, per module | Debug lines for the ticked modules (none ticked = all) |
 
@@ -201,8 +266,8 @@ To report a problem: Advanced → Logs → **Export**, plus the Quick Health Che
 ## Command line (adb)
 ```sh
 scripts/qs-bench.sh status             # same checklist as the app
-scripts/qs-bench.sh preset smooth      # stock | balanced | smooth | battery
-scripts/qs-bench.sh set blur_scale=50  # any config key, see the script header
+scripts/qs-bench.sh preset smooth      # stock | zero_loss | balanced | smooth | battery
+scripts/qs-bench.sh set blur_scale=50  # any config key, see the script header (wave_fps=30, anim_scale=75 …)
 scripts/qs-bench.sh logs
 scripts/qs-bench.sh reset              # clear counters and timings
 scripts/qs-bench.sh compare 20         # expand/collapse QS 20x with the module OFF then ON; System UI gfxinfo

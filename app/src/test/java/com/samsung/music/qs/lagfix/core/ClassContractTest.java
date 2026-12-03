@@ -106,4 +106,31 @@ public class ClassContractTest {
                 HookTargets.CONTRACTS.stream().map(c -> c.id).distinct().count());
         assertTrue(HookTargets.CONTRACT_COLOR_EXTRACTOR.describe().contains("extractColorsFromDrawable(android.graphics.drawable.Drawable)"));
     }
+
+    static class Callbacks {
+        static class FrameHolder {
+            Object owner;
+
+            void doFrame(long frameTimeNanos) {}
+        }
+    }
+
+    static class StaticCallbacks {
+        static class FrameHolder {
+            static Object owner;
+
+            void doFrame(long frameTimeNanos) {}
+        }
+    }
+
+    @Test
+    public void anyTypeFieldMustBeAnInstanceField() {
+        ClassContract contract = ClassContract.builder("frame", "FrameHolder")
+                .field("owner").method("doFrame", "long").build();
+        assertTrue(contract.matches(Callbacks.FrameHolder.class));
+        assertFalse(contract.matches(StaticCallbacks.FrameHolder.class));
+        assertTrue(contract.describe().contains("field owner"));
+        assertSame(Callbacks.FrameHolder.class,
+                contract.unique(List.of(Callbacks.FrameHolder.class, StaticCallbacks.FrameHolder.class)));
+    }
 }

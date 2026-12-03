@@ -36,7 +36,10 @@ Read [CLAUDE.md](CLAUDE.md) first. In short:
 - Never write static fields (Android 17 makes static finals unmodifiable) or write fields through JNI.
 - New optimisations go in their own `HookModule` with a config switch, a Hook Inspector entry
   and, where it changes behaviour, a measurement that shows it helps. Don't skip frames, layout
-  passes or tile refreshes.
+  passes or tile refreshes. (The media-wave cap is the one exception: it replays the wave's last
+  recorded drawing, so the view still draws every frame.)
+- Add an entry to `core/OptimizationCatalog` for every new optimisation, probe or researched-and-rejected
+  idea, with its layer, impact, visible change and the evidence.
 - No blocking IPC on System UI's main thread. Track renderer objects by identity, never in a `HashMap`.
 - `core/` stays free of Android imports and gets JVM unit tests.
 - Don't change the application ID or package name.

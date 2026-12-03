@@ -5,6 +5,10 @@
     <!-- Read System UI's version for the device card and verify report callers. -->
     <queries>
         <package android:name="com.android.systemui" />
+        <!-- Layer 6: panel customisers shown in the health check (installed or not, nothing else). -->
+        <package android:name="com.samsung.android.qstuner" />
+        <package android:name="com.samsung.android.themedesigner" />
+        <package android:name="com.samsung.android.goodlock" />
     </queries>
 
     <application

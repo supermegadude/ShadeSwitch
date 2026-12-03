@@ -100,7 +100,8 @@ final class DexScanner {
 
     private Class<?> resolveOnWorker(ClassContract contract) {
         if (resolved == null) resolved = "rescan".equals(mode) ? null : readCache();
-        if (resolved == null) resolved = scan();
+        // A cache written by an older module build lacks newer contracts: scan again once.
+        if (resolved == null || !resolved.containsKey(contract.id)) resolved = scan();
         String name = resolved.get(contract.id);
         if (name == null || name.isEmpty()) return null;
         try {

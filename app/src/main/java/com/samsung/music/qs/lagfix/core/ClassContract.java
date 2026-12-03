@@ -26,6 +26,7 @@ public final class ClassContract {
     public final String simpleName;
     private final List<String> intFields;
     private final List<String> collectionFields;
+    private final List<String> anyFields;
     private final List<String> absentFields;
     private final List<String[]> methods; // {name, paramType...}
 
@@ -34,6 +35,7 @@ public final class ClassContract {
         simpleName = b.simpleName;
         intFields = List.copyOf(b.intFields);
         collectionFields = List.copyOf(b.collectionFields);
+        anyFields = List.copyOf(b.anyFields);
         absentFields = List.copyOf(b.absentFields);
         methods = List.copyOf(b.methods);
     }
@@ -63,6 +65,10 @@ public final class ClassContract {
                 Field f = field(type, name);
                 if (f == null || !Collection.class.isAssignableFrom(f.getType()) || Modifier.isStatic(f.getModifiers())) return false;
             }
+            for (String name : anyFields) {
+                Field f = field(type, name);
+                if (f == null || Modifier.isStatic(f.getModifiers())) return false;
+            }
             for (String name : absentFields) {
                 if (field(type, name) != null) return false;
             }
@@ -90,6 +96,7 @@ public final class ClassContract {
         List<String> parts = new ArrayList<>();
         for (String f : intFields) parts.add("int " + f);
         for (String f : collectionFields) parts.add("Collection " + f);
+        for (String f : anyFields) parts.add("field " + f);
         for (String[] m : methods) {
             parts.add(m[0] + "(" + String.join(", ", Arrays.asList(m).subList(1, m.length)) + ")");
         }
@@ -121,6 +128,7 @@ public final class ClassContract {
         private final String simpleName;
         private final List<String> intFields = new ArrayList<>();
         private final List<String> collectionFields = new ArrayList<>();
+        private final List<String> anyFields = new ArrayList<>();
         private final List<String> absentFields = new ArrayList<>();
         private final List<String[]> methods = new ArrayList<>();
 
@@ -136,6 +144,12 @@ public final class ClassContract {
 
         public Builder collectionField(String name) {
             collectionFields.add(name);
+            return this;
+        }
+
+        /** Instance field of any type (e.g. a Kotlin lambda's captured {@code this$0}). */
+        public Builder field(String name) {
+            anyFields.add(name);
             return this;
         }
 

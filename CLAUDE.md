@@ -2,9 +2,10 @@
 
 LSPosed module (modern **libxposed API 102**) that reduces Quick Settings lag on Samsung
 One UI. It is built from independent hook modules, each switchable live from the companion
-app: media-wave sampling, panel blur radius and album-art colour caching, plus profiling
-probes that only measure. The app has Basic (presets) and Advanced (per-module controls,
-Hook Inspector, benchmark, logs) modes.
+app: media-wave sampling, media-wave frame-rate cap, panel blur radius, album-art colour caching
+and System UI animation speed, plus profiling probes that only measure. The app has Basic
+(presets) and Advanced (the seven-layer audit as collapsible sections with search and per-layer
+reset, Layer 7 root tools, Hook Inspector, benchmark, logs) modes.
 
 Only `com.android.systemui` is hooked (`META-INF/xposed/scope.list`, `staticScope=true`).
 
@@ -62,11 +63,11 @@ samples (inclusive, so they overlap).
 | Notification stack | 13.3% | `statusbar.notification.stack.NotificationStackScrollLayout.applyCurrentState()`, `onMeasure(int,int)` | Measures only | — |
 | Kotlin flows / coroutines | 10.0% | many | Nothing (no safe single target) | — |
 | Samsung QS Compose | 9.8% | `com.android.systemui.qs.QSImpl.setQsExpansion(float,float,float,float)` | Measures only; also starts the frame-pacing probe | — |
-| Media card (all) | 5.4% | wave renderers 4.9%, colour extraction 0.4% | **media_wave** and **media_colors** modules | Class/field missing → hook not attached, stock behaviour |
+| Media card (all) | 5.4% | wave renderers 4.9%, colour extraction 0.4% | **media_wave**, **wave_rate** and **media_colors** modules | Class/field missing → hook not attached, stock behaviour |
 | Status bar icons | 5.4% | (third-party: see below) | Measures who requests layout | — |
 | Binder on main thread | 2.8% | various | Nothing | — |
 | Blur | 0.6% CPU (GPU cost not in this number) | `blur.domain.interactor.SecPanelWindowBlurInteractor.getSemBlurInfoBuilder(int)` → `SemBlurInfo.Builder.setRadius`; animation `blur.SecQpBlurController.doBlur(float, SecPanelBlurBinding$BlurType)` | **window_blur** scales the radius (stock 250 on this phone) | Radius 0 (blur blocked) is left alone; method missing → not attached |
-| QS tile state / binder refresh | 0.2% | `QSTileImpl.refreshState` / `handleUpdateState` | Nothing. A debounce would only make tiles show stale state. | — |
+| QS tile state / binder refresh | 0.2% | `QSTileImpl.handleRefreshState(Object)`, `TileLifecycleManager.executeSetBindService(boolean)` | Measures only (probes: 132 refreshes in 3 pulls, mean 0.46 ms, p95 1.3 ms, background looper; 2 binds ~8 µs). A debounce/TTL would only make tiles show stale state. | — |
 | Resource inflation (cold start) | 0.3% | — | Nothing | — |
 
 **Biggest single finding:** hidden shade relayouts. With the shade *closed*, System UI
@@ -86,20 +87,62 @@ Dress Room Advanced (hooks View drawing).
   16 pulls each): missed vsyncs 13.9% → 10.1–11.1%, frame interval p95 18.9 → 16.7 ms.
 - Whole-pipeline gfxinfo (`scripts/qs-bench.sh compare 15`, profiling off): 14.48% stock vs 14.75%
   on, janky. **No measurable overall difference.** GPU/RenderThread and other modules dominate.
+- Wave frame-rate cap (v1.1.0, RenderNode replay), 8 s with QS open at 120 Hz: renderer `onDraw`
+  1228 (stock) → 611 at 60 fps (−50%) → 300 at 30 fps (−75%); a real wave draw is ~130–250 µs.
+  Screenshots at 30 fps: wave intact and moving, no clipping.
+- Animation speed 75%: System UI's effective duration scale 0.375 vs the system's 0.5; the global
+  setting is untouched.
 Claim reduced work, not "fixes lag". Gains must be measured per device.
+
+### Seven-layer audit (v1.1.0)
+Every item is an entry in `core/OptimizationCatalog` (`core/OptimizationModule`: id, layer, kind,
+title, plainDescription, technicalDetails, evidence, impactRating, visualTradeoff,
+requiresRootOrShizuku, config keys, hook ids). Kinds: OPTIMIZATION, MEASUREMENT, ROOT_TOOL, STATUS,
+NOT_OFFERED. The README has the full matrix. Decisions worth keeping:
+- **L1 media:** the colourful wave redraws itself from two places, `WaveSeekbar$frameCallback$1.doFrame`
+  (invalidate + re-post while `isWavePlaying`) and `MultiWaveAreaTrackRenderer.onDraw`
+  (`if (motionActivity > 0) view.invalidate()`). Gating the callback alone changed nothing, so
+  `WaveRateModule` wraps `WaveSeekbarProgressDrawable.draw(Canvas)` and `WaveView.onDraw(Canvas)`:
+  due frame → record the real draw into a module-owned `RenderNode` and draw it; other frames →
+  replay the node and `postInvalidateOnAnimation()`. Never cached when not playing, pressed,
+  software canvas or size changed. Phase is `System.nanoTime()`-based, so speed is kept.
+  Album-art decode runs on background executors: not offered.
+- **L2 blur:** `SemBlurInfo.Builder.setCanvasScale` only affects BLUR_MODE_CANVAS; the panel uses
+  `Builder(0)` (window blur), so downsampling isn't reachable. Radius is the lever. Static scrim
+  mid-drag isn't offered (the blur jumps at release).
+- **L3 tiles / L4 views:** measured only. No TTL cache, no hardware layers (the media card redraws
+  every frame), no skipped passes, no hidden footer (QuickStar does that).
+- **L5 animation:** `AnimationModule` hooks `ValueAnimator.setDurationScale(float)` (public static,
+  hidden) in System UI and multiplies the value; live changes re-invoke the setter with the last
+  system value (no field write). `getDurationScale` is public only from API 33 (reflection below).
+- **L6 Samsung:** QuickStar / Theme Park / Good Lock are detected (`<queries>` in the manifest); no
+  overlays targeted System UI on the S23U. Monet colours are computed per theme change: not offered.
+- **L7 system (root only, `app/SystemTools`):** one `su` script reads pid, `oom_score_adj` (−800),
+  cpuset / cpu cgroup, compiler filter (stock `speed-profile`, reason bg-dexopt), overlays and
+  `debug.hwui.renderer` (`skiavk`). `cmd package compile -m speed -f com.android.systemui` (~5 s) and
+  revert with `-m speed-profile -f`, then restart System UI: all hooks still attach and fire under
+  `speed` (checked). Priority / cgroup writes are not offered: ActivityManager overwrites them
+  (System UI sits in cpuset `restricted`, cores 0–2, while dozing). Shizuku isn't used: every
+  LSPosed install has root, and Shizuku's shell identity can't read System UI's process files.
+- Other costs seen: `SecSeekBarObserver.onChanged` ~12/s at ~0.7 ms (seek position; left alone).
+  System UI makes up to ~2,200 invalidations/s under load, so never hook invalidation globally.
 
 ## Hook modules
 | Module id (`HookTargets.MOD_*`) | Config keys | Hook(s) | Effect |
 | --- | --- | --- | --- |
 | `media_wave` | `opt_media_wave`, `legacy_step` (2–32, default 10), `colorful_step` (1–8, default 8) | legacy `MultiWaveAreaTrackRenderer` constructors; colourful `MultiWaveAreaTrackRenderer$WaveStyle` constructors; colourful `setWaveStyles(List)` | `stepX` raised to ≥ step; switching off restores originals on live instances |
+| `wave_rate` | `wave_fps` (0 = stock, else 20–60; default 60) | `WaveSeekbarProgressDrawable.draw(Canvas)`, `WaveView.onDraw(Canvas)` (colourful wave, One UI 9) | redraw at most `wave_fps`; in-between frames replay a recorded `RenderNode` (`core/WaveRatePolicy`) |
 | `window_blur` | `opt_window_blur`, `blur_scale` (0–100 %) | `SecPanelWindowBlurInteractor.getSemBlurInfoBuilder(int)` | radius × scale; applies from the next panel expansion |
+| `animation` | `anim_scale` (50–100 %, default 100) | `ValueAnimator.setDurationScale(float)` | System UI's animator scale × percent (`core/AnimationPolicy`); 0 stays 0 |
 | `media_colors` | `opt_media_colors` | `MediaShaderColorExtractor.extractColorsFromDrawable(Drawable)` | returns cached immutable `ExtractedColors` while the artwork bitmap (identity + generationId) is unchanged |
-| `probes` | `profiling` | `ViewRootImpl.doTraversal` / `requestLayout` (shade window only), NSSL `applyCurrentState` / `onMeasure`, shade window `onMeasure`, `SecQpBlurController.doBlur`, `QSImpl.setQsExpansion`, wave draw methods | timing, frame pacing, layout-request origins. Hooked only while profiling is on, unhooked after |
+| `probes` | `profiling` | `ViewRootImpl.doTraversal` / `requestLayout` (shade window only), NSSL `applyCurrentState` / `onMeasure`, shade window `onMeasure`, `SecQpBlurController.doBlur`, `QSImpl.setQsExpansion`, wave draw methods, `QSTileImpl.handleRefreshState`, `TileLifecycleManager.executeSetBindService` | timing, frame pacing, layout-request origins. Hooked only while profiling is on, unhooked after |
 | `core` | `enabled`, `verbose_logging`, `verbose_modules` (CSV) | `Instrumentation.callApplicationOnCreate` (context capture) | master switch, logging |
 
-Presets (`core/Presets`): **Stock / Off** (enabled=false), **Balanced** (wave 10/8, blur stock,
-colour cache on; the default), **Maximum smoothness** (id `smooth`: legacy 16, blur 50%),
-**Battery + performance** (id `battery`: legacy 20, blur 25%). `Presets.match` maps any config to a preset or **Custom**; diagnostics keys
+Presets (`core/Presets`): **Stock / Off** (enabled=false), **Zero visual loss** (id `zero_loss`:
+wave 10/8, colour cache, nothing else), **Balanced** (zero_loss + wave 60 fps; the default),
+**Ultra performance** (id `smooth`: legacy 16, wave 60 fps, blur 50%, animations 75%),
+**Battery + smooth** (id `battery`: legacy 20, wave 30 fps, blur 25%, animations 85%). 1.0 configs
+saved from the old Smooth preset now match **Custom**. `Presets.match` maps any config to a preset or **Custom**; diagnostics keys
 (verbose, profiling) never affect the match.
 
 ## Layout
@@ -107,15 +150,18 @@ colour cache on; the default), **Maximum smoothness** (id `smooth`: legacy 16, b
 app/src/main/java/com/samsung/music/qs/lagfix/
   SamsungMusicWavesHook.java   libxposed entry (META-INF/xposed/java_init.list); keep name
   core/      pure Java, no Android imports, unit-tested: ModuleConfig, Presets, Platform, ClassContract,
-             DexClassNames, ResolverCache, StepPolicy,
+             DexClassNames, ResolverCache, StepPolicy, WaveRatePolicy, AnimationPolicy,
+             OptimizationModule, OptimizationCatalog (seven-layer audit),
              BlurPolicy, WeakKeyCache, InstanceTracker, LatencyStats, ShadeTiming, LayoutOrigins,
              LogBuffer, OneUiVersion, DeviceNames, HookTargets, StatusEvaluator, Contract
   hook/      runs inside SystemUI: HookRuntime (config, state, logs, reporter), HookModule (base:
              guarded install, resolveClass, defensive lookups), DexScanner (structural fallback),
              Modules (install order), ContextCapture,
-             MediaWaveModule, BlurModule, MediaColorsModule, ProbeModule
+             MediaWaveModule, BlurModule, MediaColorsModule, WaveRateModule, AnimationModule,
+             ProbeModule, Frames (Choreographer frame interval)
   app/       companion app: ModuleApp (XposedService binding), ConfigStore, StatusProvider,
-             StatusStore, Diagnostics, RootShell (optional System UI restart), Ui, MainActivity
+             StatusStore, Diagnostics, RootShell (optional System UI restart), SystemTools (Layer 6/7:
+             customiser detection, root check, AOT compile/revert), Ui, MainActivity
 app/src/main/res/drawable/ic_launcher_{background,foreground,monochrome}.xml   adaptive vector icon
 app/src/test/java/...          JUnit 4 tests for core/ (fixture dex in app/src/test/resources/dex/)
 scripts/qs-bench.sh            adb CLI: status, presets, config, gfxinfo A/B benchmark
@@ -152,8 +198,10 @@ scripts/verify-apks.py         APK packaging checks used by CI
   Structural contracts follow the same rule: only members seen in a real dex, and every member must match.
 - The dex scan must never run on the startup path or the main thread, and only on a name miss.
 - Never write static fields, and never write a field through JNI.
-- Don't add hooks that skip frames, layout passes or tile refreshes: measured gain was negligible
-  and the failure mode is a stuck or stale panel.
+- Don't add hooks that skip panel frames, layout passes or tile refreshes: measured gain was negligible
+  and the failure mode is a stuck or stale panel. The one allowed kind of throttling is a decorative
+  animation's own draw (the media wave), and only by replaying its last recorded drawing so the view
+  still draws every frame.
 - `core/` stays free of Android imports so `./gradlew :app:testDebugUnitTest` runs on the JVM.
 - The xposed API dependency is `compileOnly` (never bundle it). The service library is `implementation`.
 - Same applicationId for every branch/variant. Don't rename the package.

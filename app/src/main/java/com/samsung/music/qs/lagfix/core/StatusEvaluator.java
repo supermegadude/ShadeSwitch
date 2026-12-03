@@ -100,6 +100,13 @@ public final class StatusEvaluator {
         public int sdk = -1;
         public String oneUiProperty;
         public int semPlatformInt = -1;
+        /** Layer 6: Good Lock / theming packages installed (labels). */
+        public List<String> samsungCustomizers = new ArrayList<>();
+        /** Layer 7 (root, from the app's last check): null when never checked. */
+        public String compilerFilter;
+        public int oomScoreAdj = Integer.MIN_VALUE;
+        public int systemUiOverlays = -1;
+        public long rootCheckAgeMillis = -1;
     }
 
     public static final class Verdict {
@@ -235,6 +242,13 @@ public final class StatusEvaluator {
         // 6. Modules, only meaningful with a report.
         if (in.reportPresent) moduleChecks(in, config, checks);
 
+        // 7. Samsung customisation and the System UI process (informational).
+        if (in.samsungCustomizers != null && !in.samsungCustomizers.isEmpty()) {
+            checks.add(new Check(Result.INFO, "L6 Panel customisers installed", String.join(", ", in.samsungCustomizers)
+                    + "; they change the panel too, so compare benchmarks with the same QuickStar / theme settings"));
+        }
+        systemChecks(in, checks);
+
         if (!config.enabled) {
             checks.add(new Check(Result.INFO, "Optimisations off (Stock)", "Hooks stay loaded; Samsung's values are in use"));
         }
@@ -263,12 +277,16 @@ public final class StatusEvaluator {
             checks.add(new Check(Result.FAIL, "No hook targets found",
                     "This System UI build has none of the known targets; see the Hook Inspector"));
         } else {
-            module(in, checks, "Media wave sampling", config.mediaWaveActive(), config.enabled && config.mediaWave,
+            module(in, checks, "L1 Media wave sampling", config.mediaWaveActive(), config.enabled && config.mediaWave,
                     HookTargets.WAVE_HOOKS);
-            module(in, checks, "Panel blur radius", config.blurActive(), config.enabled && config.blur,
-                    List.of(HookTargets.BLUR_RADIUS));
-            module(in, checks, "Album-art colour cache", config.mediaColorsActive(), config.enabled && config.mediaColors,
+            module(in, checks, "L1 Media wave frame rate", config.waveFpsActive(), config.waveFpsActive(),
+                    HookTargets.WAVE_RATE_HOOKS, "only One UI 9's colourful wave has a per-frame loop; nothing to cap here");
+            module(in, checks, "L1 Album-art colour cache", config.mediaColorsActive(), config.enabled && config.mediaColors,
                     List.of(HookTargets.MEDIA_COLOR_CACHE));
+            module(in, checks, "L2 Panel blur radius", config.blurActive(), config.enabled && config.blur,
+                    List.of(HookTargets.BLUR_RADIUS));
+            module(in, checks, "L5 Animation speed", config.animScaleActive(), config.animScaleActive(),
+                    List.of(HookTargets.ANIM_SCALE));
             long waveHits = 0;
             for (String id : HookTargets.WAVE_HOOKS) {
                 HookInfo hook = in.hooks.get(id);
@@ -283,12 +301,53 @@ public final class StatusEvaluator {
                 }
             }
         }
+        // Layer 3 and 4 are measured, not changed.
+        checks.add(new Check(Result.INFO, "L3 Tiles / L4 view hierarchy: measured only",
+                config.profiling ? "profiling on: see Method timings and the Hook Inspector"
+                        : "switch profiling on to time tile refresh, tile binding and shade layout"));
         if (errors > 0) {
             checks.add(new Check(Result.WARN, "Interceptor errors", errors + " caught and passed through to stock; see Logs"));
         }
     }
 
+    private static void systemChecks(Input in, List<Check> checks) {
+        if (in.compilerFilter == null && in.oomScoreAdj == Integer.MIN_VALUE) {
+            checks.add(new Check(Result.INFO, "L7 System UI process: not checked",
+                    "Advanced → Layer 7 → Check (needs root) shows AOT state and memory protection"));
+            return;
+        }
+        String when = in.rootCheckAgeMillis >= 0 ? " (checked " + age(in.rootCheckAgeMillis) + ")" : "";
+        if (in.compilerFilter != null) {
+            String meaning = switch (in.compilerFilter) {
+                case "speed" -> "fully compiled ahead of time (ShadeSwitch AOT tool or manual)";
+                case "speed-profile" -> "Samsung default: hot code compiled from usage profiles";
+                case "everything" -> "fully compiled";
+                case "verify", "quicken" -> "mostly interpreted / JIT; run the AOT tool or let the phone idle-charge";
+                default -> "";
+            };
+            checks.add(new Check(Result.INFO, "L7 System UI AOT: " + in.compilerFilter, meaning + when));
+        }
+        if (in.oomScoreAdj != Integer.MIN_VALUE) {
+            if (in.oomScoreAdj <= -700) {
+                checks.add(new Check(Result.PASS, "L7 Low-memory protection",
+                        "persistent (oom_score_adj " + in.oomScoreAdj + "); Android won't kill System UI under memory pressure"));
+            } else {
+                checks.add(new Check(Result.WARN, "L7 Low-memory protection",
+                        "oom_score_adj " + in.oomScoreAdj + ": System UI is not marked persistent" + when));
+            }
+        }
+        if (in.systemUiOverlays >= 0) {
+            checks.add(new Check(Result.INFO, "L6 Overlays on System UI", in.systemUiOverlays + " enabled (themes, Good Lock, Samsung)"));
+        }
+    }
+
     private static void module(Input in, List<Check> checks, String name, boolean active, boolean requested, List<String> ids) {
+        module(in, checks, name, active, requested, ids, null);
+    }
+
+    /** {@code absentIsNormal}: when set, a build without these hooks is information, not a warning. */
+    private static void module(Input in, List<Check> checks, String name, boolean active, boolean requested,
+                               List<String> ids, String absentIsNormal) {
         List<String> attached = new ArrayList<>();
         List<String> missing = new ArrayList<>();
         List<String> failed = new ArrayList<>();
@@ -308,6 +367,10 @@ public final class StatusEvaluator {
         }
         if (!failed.isEmpty()) {
             checks.add(new Check(Result.WARN, name + ": hook failed", String.join(", ", failed)));
+        }
+        if (attached.isEmpty() && absentIsNormal != null && failed.isEmpty()) {
+            checks.add(new Check(Result.INFO, name + ": not on this build", absentIsNormal));
+            return;
         }
         if (attached.isEmpty()) {
             checks.add(new Check(Result.WARN, name + ": not available on this build",

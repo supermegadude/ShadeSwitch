@@ -70,6 +70,7 @@ public final class StatusStore {
             else if (value instanceof Collection<?> list) json.put(key, new JSONArray(list));
             else if (value instanceof String[] array) json.put(key, new JSONArray(array));
             else if (value instanceof Double d && (d.isNaN() || d.isInfinite())) json.put(key, 0);
+            else if (value instanceof Float f && (f.isNaN() || f.isInfinite())) json.put(key, 0);
             else json.put(key, value);
         }
         return json;

@@ -40,6 +40,9 @@ public class StatusEvaluatorTest {
         in.hooks.put(HookTargets.COLORFUL_UPDATES, attached(4));
         in.hooks.put(HookTargets.BLUR_RADIUS, attached(2));
         in.hooks.put(HookTargets.MEDIA_COLOR_CACHE, attached(1));
+        in.hooks.put(HookTargets.WAVE_RATE_VIEW, attached(0));
+        in.hooks.put(HookTargets.WAVE_RATE_SEEKBAR, attached(40));
+        in.hooks.put(HookTargets.ANIM_SCALE, attached(1));
         return in;
     }
 
@@ -235,5 +238,49 @@ public class StatusEvaluatorTest {
         assertEquals("30 s ago", StatusEvaluator.age(30_000));
         assertEquals("5 min ago", StatusEvaluator.age(300_000));
         assertEquals("3 h ago", StatusEvaluator.age(3 * 3_600_000L));
+    }
+
+    @Test
+    public void missingWaveLoopIsInfoNotWarning() {
+        StatusEvaluator.Input in = healthy();
+        in.hooks.put(HookTargets.WAVE_RATE_VIEW, new StatusEvaluator.HookInfo(Contract.STATUS_MISSING, 0, 0, "class not found"));
+        in.hooks.put(HookTargets.WAVE_RATE_SEEKBAR, new StatusEvaluator.HookInfo(Contract.STATUS_MISSING, 0, 0, "class not found"));
+        StatusEvaluator.Verdict v = StatusEvaluator.evaluate(in);
+        assertEquals(StatusEvaluator.Level.ACTIVE, v.level);
+        assertTrue(has(v, StatusEvaluator.Result.INFO, "Media wave frame rate: not on this build"));
+    }
+
+    @Test
+    public void layerSevenRowsFromRootCheck() {
+        StatusEvaluator.Input in = healthy();
+        StatusEvaluator.Verdict unchecked = StatusEvaluator.evaluate(in);
+        assertTrue(has(unchecked, StatusEvaluator.Result.INFO, "L7 System UI process: not checked"));
+
+        in.compilerFilter = "speed-profile";
+        in.oomScoreAdj = -800;
+        in.systemUiOverlays = 0;
+        in.rootCheckAgeMillis = 60_000;
+        in.samsungCustomizers = List.of("QuickStar");
+        StatusEvaluator.Verdict v = StatusEvaluator.evaluate(in);
+        assertEquals(StatusEvaluator.Level.ACTIVE, v.level);
+        assertTrue(has(v, StatusEvaluator.Result.INFO, "L7 System UI AOT: speed-profile"));
+        assertTrue(has(v, StatusEvaluator.Result.PASS, "L7 Low-memory protection"));
+        assertTrue(has(v, StatusEvaluator.Result.INFO, "L6 Panel customisers installed"));
+
+        in.oomScoreAdj = 0;
+        assertTrue(has(StatusEvaluator.evaluate(in), StatusEvaluator.Result.WARN, "L7 Low-memory protection"));
+    }
+
+    @Test
+    public void animationAndWaveRateRows() {
+        StatusEvaluator.Input in = healthy();
+        in.config = Presets.apply(Presets.SMOOTH, ModuleConfig.DEFAULTS);
+        StatusEvaluator.Verdict v = StatusEvaluator.evaluate(in);
+        assertTrue(has(v, StatusEvaluator.Result.PASS, "L5 Animation speed"));
+        assertTrue(has(v, StatusEvaluator.Result.PASS, "L1 Media wave frame rate"));
+        in.config = Presets.apply(Presets.ZERO_LOSS, ModuleConfig.DEFAULTS);
+        v = StatusEvaluator.evaluate(in);
+        assertTrue(has(v, StatusEvaluator.Result.INFO, "L5 Animation speed: off"));
+        assertTrue(has(v, StatusEvaluator.Result.INFO, "L1 Media wave frame rate: off"));
     }
 }

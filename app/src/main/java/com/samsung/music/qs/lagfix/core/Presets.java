@@ -17,7 +17,9 @@ public final class Presets {
     private Presets() {}
 
     public static final String STOCK = "stock";
+    public static final String ZERO_LOSS = "zero_loss";
     public static final String BALANCED = "balanced";
+    /** Shown as "Ultra performance"; the id stays "smooth" so adb scripts from 1.0.x keep working. */
     public static final String SMOOTH = "smooth";
     public static final String BATTERY = "battery";
     public static final String CUSTOM = "custom";
@@ -40,22 +42,31 @@ public final class Presets {
     }
 
     public static final List<Preset> ALL = List.of(
-            new Preset(BALANCED, "Balanced", "Recommended. Cuts hidden work with no visible change.",
-                    List.of("Media player wave draws with fewer points (step 10 / 8 instead of 2)",
-                            "Album-art colours are reused instead of recalculated for the same cover",
-                            "Background blur stays exactly as Samsung designed it"),
-                    List.of("None visible: the wave shape is a little less detailed up close")),
-            new Preset(SMOOTH, "Maximum smoothness", "Balanced, plus a lighter background blur.",
+            new Preset(ZERO_LOSS, "Zero visual loss", "Only work nobody can see is removed.",
+                    List.of("Media: the playback wave is drawn with fewer points (step 10 / 8 instead of 2)",
+                            "Media: album-art colours are reused for the same cover instead of recalculated",
+                            "Blur, animations and the wave's frame rate stay exactly as Samsung made them"),
+                    List.of("None visible: the wave outline is a little less detailed if you look very closely")),
+            new Preset(BALANCED, "Balanced", "Recommended. Zero visual loss, plus the wave animates at up to 60 fps.",
+                    List.of("Everything in Zero visual loss",
+                            "Media: the playback wave redraws at most 60 times a second instead of every display frame (120 on a 120 Hz screen)",
+                            "Blur, animations and tiles stay stock"),
+                    List.of("On a 120 Hz screen the wave's motion is 60 fps; the panel itself still runs at full rate")),
+            new Preset(SMOOTH, "Ultra performance", "Least work per frame while keeping the panel usable.",
                     List.of("Everything in Balanced, with a coarser legacy wave (step 16)",
-                            "Quick Settings background blur radius halved, so the GPU blurs less per frame"),
+                            "Blur: background blur radius halved",
+                            "Animation: System UI animations run in 75% of the time"),
                     List.of("Wallpaper behind the panel looks less blurred",
-                            "On an S23 Ultra the blur was already cheap (Samsung caches it); gains are larger on weaker GPUs")),
-            new Preset(BATTERY, "Battery + performance", "Lowest rendering work.",
+                            "Panel animations are visibly quicker",
+                            "Shorter animations reduce time spent animating, not the cost of each frame")),
+            new Preset(BATTERY, "Battery + smooth", "Lowest rendering work.",
                     List.of("Everything in Balanced, with the coarsest legacy wave (step 20)",
-                            "Background blur cut to a quarter of Samsung's radius"),
-                    List.of("Panel background is only lightly blurred, so busy wallpapers show through more")),
+                            "Media: the wave redraws at most 30 times a second",
+                            "Blur: cut to a quarter of Samsung's radius",
+                            "Animation: System UI animations run in 85% of the time"),
+                    List.of("The wave moves less fluidly; busy wallpapers show through the panel more")),
             new Preset(STOCK, "Stock / Off", "Turns every optimisation off and restores Samsung's values live.",
-                    List.of("Wave, blur and colour handling return to stock immediately",
+                    List.of("Wave, blur, colour handling and animation speed return to stock immediately",
                             "Hooks stay loaded, so you can switch back without restarting System UI"),
                     List.of("Stock performance")));
 
@@ -69,12 +80,14 @@ public final class Presets {
         ModuleConfig.Builder b = base.toBuilder();
         switch (id) {
             case STOCK -> b.enabled(false);
+            case ZERO_LOSS -> b.enabled(true).mediaWave(true).legacyStep(10).colorfulStep(8)
+                    .blur(false).blurScale(100).mediaColors(true).waveFps(0).animScale(100);
             case BALANCED -> b.enabled(true).mediaWave(true).legacyStep(10).colorfulStep(8)
-                    .blur(false).blurScale(100).mediaColors(true);
+                    .blur(false).blurScale(100).mediaColors(true).waveFps(60).animScale(100);
             case SMOOTH -> b.enabled(true).mediaWave(true).legacyStep(16).colorfulStep(8)
-                    .blur(true).blurScale(50).mediaColors(true);
+                    .blur(true).blurScale(50).mediaColors(true).waveFps(60).animScale(75);
             case BATTERY -> b.enabled(true).mediaWave(true).legacyStep(20).colorfulStep(8)
-                    .blur(true).blurScale(25).mediaColors(true);
+                    .blur(true).blurScale(25).mediaColors(true).waveFps(30).animScale(85);
             default -> throw new IllegalArgumentException("unknown preset " + id);
         }
         return b.build();
@@ -93,7 +106,7 @@ public final class Presets {
     static boolean sameModules(ModuleConfig a, ModuleConfig b) {
         return a.enabled == b.enabled && a.mediaWave == b.mediaWave && a.legacyStep == b.legacyStep
                 && a.colorfulStep == b.colorfulStep && a.blur == b.blur && a.blurScale == b.blurScale
-                && a.mediaColors == b.mediaColors;
+                && a.mediaColors == b.mediaColors && a.waveFps == b.waveFps && a.animScale == b.animScale;
     }
 
     public static String title(String id) {

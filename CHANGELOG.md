@@ -1,8 +1,56 @@
 # Changelog
 
 All notable changes to this fork. Versions follow [Semantic Versioning](https://semver.org/).
-Internal `versionCode` keeps increasing across all builds (1.0.0 = 4, 1.0.1 = 5, 1.0.2 = 6) so earlier
+Internal `versionCode` keeps increasing across all builds (1.0.0 = 4, 1.0.1 = 5, 1.0.2 = 6, 1.1.0 = 7) so earlier
 test builds update in place.
+
+## 1.1.0 — 2026-12-03
+Internal `versionCode` 7. A seven-layer audit of what makes Quick Settings slow on One UI 9, with
+everything safe and measurable implemented, and the rest documented with the reason.
+
+### New optimisations
+- **Wave frame-rate cap** (`wave_rate`, key `wave_fps`: Samsung's, 60, 40, 30 or 20 fps). One UI 9's
+  colourful wave redraws itself every frame. On due frames the hook records Samsung's real draw into a
+  `RenderNode`; on the frames in between it replays that recording, so Samsung's path code runs less.
+  S23 Ultra, 8 s with Quick Settings open at 120 Hz: renderer draws 1228 → 611 at 60 fps (−50%) →
+  300 at 30 fps (−75%). Touch, scrolling and the panel keep the full refresh rate; the cap never
+  applies while the bar is pressed, playback is stopped or the size changes.
+- **Animation speed** (`animation`, key `anim_scale`: 50–100%). Multiplies the animator duration scale
+  inside System UI only; the global setting is untouched. 75% → 0.375 when the system setting is 0.5.
+
+### New measurement
+- Probes for tile state refresh (`QSTileImpl.handleRefreshState`) and third-party tile binding
+  (`TileLifecycleManager.executeSetBindService`). S23 Ultra: 132 refreshes in 3 pulls, mean 0.46 ms,
+  on the tiles' background looper; tile work is not worth caching.
+
+### Layer 7 root tools (optional, `su` only)
+- Check System UI's AOT compile state, `oom_score_adj`, cgroups, overlays and HWUI renderer.
+- Compile System UI with `speed` and revert to `speed-profile`, each after a confirmation, then offer
+  a System UI restart. All hooks keep working under `speed` (checked on the S23 Ultra).
+
+### Presets
+- New **Zero visual loss** (wave sampling + colour cache only).
+- **Balanced** (the default) now also caps the wave at 60 fps.
+- *Maximum smoothness* is now **Ultra performance** (adds the 60 fps cap and 75% animations) and
+  *Battery + performance* is now **Battery + smooth** (30 fps wave, 85% animations). IDs are unchanged
+  (`smooth`, `battery`).
+- Settings saved from 1.0's *Maximum smoothness* now show as **Custom**. Pick a preset again to update.
+
+### App
+- Advanced mode is organised by the seven audit layers: collapsible sections (remembered), search,
+  Expand / Collapse all, **Reset all to Balanced** and **Reset category to default**. Each item shows
+  impact and visible-change badges, a plain description, and technical details with the evidence.
+  Items that were researched and rejected (tile cache TTL, hardware layers, blur downsampling,
+  skipped layout passes, priority / cgroup changes and others) are listed as *Not offered* with why.
+- Quick Health Check rows are labelled by layer and add Good Lock / QuickStar / Theme Park detection,
+  overlays on System UI, AOT state and low-memory protection.
+- `scripts/qs-bench.sh` accepts `preset zero_loss`, `set wave_fps=…` and `set anim_scale=…`.
+
+### Fixes
+- The structural dex scan now rescans when its cache predates a new hook contract.
+
+### Tests
+- 115 JVM tests (new: wave-rate and animation policies, the optimisation catalogue, layer rows).
 
 ## 1.0.2 — 2026-12-02
 - The app's **About and credits** card now shows a use-at-your-own-risk disclaimer, matching the README.
