@@ -114,3 +114,16 @@ traversal is, which is why frame timing uses `ViewRootImpl`.
 
 Measurements and the third-party relayout finding (OneUIX network-speed text) are summarised in
 CLAUDE.md under "Bottleneck research".
+
+## Field modifiers and structural contracts (S23 Ultra build, 2026-12-02)
+From the same dex (`dexdump`): `audiovisseekbar…MultiWaveAreaTrackRenderer.stepX` is
+`0x0011 (PUBLIC FINAL)`, an instance final; `colorfulwave…MultiWaveAreaTrackRenderer$WaveStyle.stepX`
+is `0x0001 (PUBLIC)`; `colorfulwave.config.WaveTuning.stepX` is `PUBLIC FINAL` (not written).
+Android 17's restriction applies to static finals only, so the instance writes work (1,665
+`WaveStyle` writes, 0 errors, measured).
+
+The structural contracts in `core/HookTargets` use exactly these members. Forced through the scan on
+the device (`debug.shadeswitch.dexscan=rescan`), the scan read 6 dex files, 40,010
+`com.android.systemui` classes in 192 ms, and resolved each contract to the same class the known
+name points to. The legacy and colourful `MultiWaveAreaTrackRenderer` were told apart by
+`waveStyles` / `setWaveStyles`.

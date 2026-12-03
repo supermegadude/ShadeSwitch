@@ -1,3 +1,9 @@
+/*
+ * ShadeSwitch: a modified fork of cybr47/ShadeSwitch (https://github.com/cybr47/ShadeSwitch),
+ * which is based on Samsung QS Lag Fix (https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix).
+ * Copyright (c) 2026 the upstream authors. Modifications copyright (c) 2026 supermegadude.
+ * Licensed under the Apache License, Version 2.0; see LICENSE and NOTICE.
+ */
 package com.samsung.music.qs.lagfix.core;
 
 import java.util.ArrayList;
@@ -89,6 +95,11 @@ public final class StatusEvaluator {
         public boolean pingAttempted;
         public long pingRoundTripMs = -1;
         public long pingTimeoutMs = 6_000;
+        /** Platform (from the app process and System UI's report). */
+        public boolean samsung = true;
+        public int sdk = -1;
+        public String oneUiProperty;
+        public int semPlatformInt = -1;
     }
 
     public static final class Verdict {
@@ -118,6 +129,12 @@ public final class StatusEvaluator {
     public static Verdict evaluate(Input in) {
         List<Check> checks = new ArrayList<>();
         ModuleConfig config = in.config == null ? ModuleConfig.DEFAULTS : in.config;
+
+        // 0. Platform: informational. Whether hooks work is decided per hook below.
+        String oneUi = Platform.oneUi(in.oneUiProperty, in.semPlatformInt);
+        Platform.Support support = Platform.support(in.samsung, oneUi, in.sdk);
+        String[] platform = Platform.describe(support, oneUi, in.sdk);
+        checks.add(new Check(support == Platform.Support.VERIFIED ? Result.PASS : Result.INFO, platform[0], platform[1]));
 
         // 1. Framework binder (only delivered when the module is enabled in LSPosed).
         if (in.serviceBound) {

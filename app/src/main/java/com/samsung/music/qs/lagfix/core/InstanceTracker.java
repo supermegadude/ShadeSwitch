@@ -1,3 +1,9 @@
+/*
+ * ShadeSwitch: a modified fork of cybr47/ShadeSwitch (https://github.com/cybr47/ShadeSwitch),
+ * which is based on Samsung QS Lag Fix (https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix).
+ * Copyright (c) 2026 the upstream authors. Modifications copyright (c) 2026 supermegadude.
+ * Licensed under the Apache License, Version 2.0; see LICENSE and NOTICE.
+ */
 package com.samsung.music.qs.lagfix.core;
 
 import java.lang.ref.WeakReference;
@@ -47,7 +53,29 @@ public final class InstanceTracker {
      *
      * @return bit set of {@link #NEW} and {@link #WROTE}
      */
+    /** The tracked field. */
+    public Field field() {
+        return field;
+    }
+
+    /** True once the runtime refused a write (e.g. a future Android blocking final-field writes). */
+    public synchronized boolean writeBlocked() {
+        return writeBlocked;
+    }
+
+    private boolean writeBlocked;
+
+    private void write(Object target, int value) throws IllegalAccessException {
+        try {
+            field.setInt(target, value);
+        } catch (IllegalAccessException | RuntimeException error) {
+            writeBlocked = true; // reported once by the caller; no further attempts
+            throw error;
+        }
+    }
+
     public synchronized int apply(Object target, int minimum, boolean enabled) throws IllegalAccessException {
+        if (writeBlocked) return 0;
         int current = field.getInt(target);
         Entry entry = find(target);
         int flags = 0;
@@ -64,7 +92,7 @@ public final class InstanceTracker {
         int value = StepPolicy.target(entry.original, minimum, enabled);
         entry.applied = value;
         if (value != current) {
-            field.setInt(target, value);
+            write(target, value);
             flags |= WROTE;
         }
         return flags;
@@ -73,6 +101,7 @@ public final class InstanceTracker {
     /** Re-applies the policy to every live instance. @return number of fields written */
     public synchronized int reapplyAll(int minimum, boolean enabled) throws IllegalAccessException {
         int written = 0;
+        if (writeBlocked) return 0;
         for (Iterator<Entry> it = entries.iterator(); it.hasNext(); ) {
             Entry entry = it.next();
             Object target = entry.ref.get();
@@ -85,7 +114,7 @@ public final class InstanceTracker {
             int value = StepPolicy.target(entry.original, minimum, enabled);
             entry.applied = value;
             if (value != current) {
-                field.setInt(target, value);
+                write(target, value);
                 written++;
             }
         }

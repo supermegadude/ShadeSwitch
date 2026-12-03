@@ -1,3 +1,9 @@
+/*
+ * ShadeSwitch: a modified fork of cybr47/ShadeSwitch (https://github.com/cybr47/ShadeSwitch),
+ * which is based on Samsung QS Lag Fix (https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix).
+ * Copyright (c) 2026 the upstream authors. Modifications copyright (c) 2026 supermegadude.
+ * Licensed under the Apache License, Version 2.0; see LICENSE and NOTICE.
+ */
 package com.samsung.music.qs.lagfix.core;
 
 import static org.junit.Assert.assertEquals;
@@ -121,5 +127,26 @@ public class InstanceTrackerTest {
     public void rejectsNonIntField() throws Exception {
         Field label = Style.class.getDeclaredField("label");
         assertThrows(IllegalArgumentException.class, () -> new InstanceTracker(label, 4));
+    }
+
+    record Frozen(int stepX) {}
+
+    @Test
+    public void stopsWritingOnceTheRuntimeRefuses() throws Exception {
+        // Record fields are final and not writable through reflection on JDK 17: stands in for a
+        // future Android that also blocks instance-final writes.
+        java.lang.reflect.Field field = Frozen.class.getDeclaredField("stepX");
+        field.setAccessible(true);
+        InstanceTracker tracker = new InstanceTracker(field, 4);
+        Frozen target = new Frozen(2);
+        try {
+            tracker.apply(target, 10, true);
+            org.junit.Assert.fail("expected the write to be refused");
+        } catch (IllegalAccessException expected) {
+            // reported once by the interceptor
+        }
+        org.junit.Assert.assertTrue(tracker.writeBlocked());
+        org.junit.Assert.assertEquals(0, tracker.apply(new Frozen(2), 10, true));
+        org.junit.Assert.assertEquals(0, tracker.reapplyAll(10, true));
     }
 }

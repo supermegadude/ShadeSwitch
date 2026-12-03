@@ -1,3 +1,9 @@
+/*
+ * ShadeSwitch: a modified fork of cybr47/ShadeSwitch (https://github.com/cybr47/ShadeSwitch),
+ * which is based on Samsung QS Lag Fix (https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix).
+ * Copyright (c) 2026 the upstream authors. Modifications copyright (c) 2026 supermegadude.
+ * Licensed under the Apache License, Version 2.0; see LICENSE and NOTICE.
+ */
 package com.samsung.music.qs.lagfix.app;
 
 import android.content.Context;
@@ -8,7 +14,7 @@ import com.samsung.music.qs.lagfix.core.Contract;
 import com.samsung.music.qs.lagfix.core.DeviceNames;
 import com.samsung.music.qs.lagfix.core.HookTargets;
 import com.samsung.music.qs.lagfix.core.ModuleConfig;
-import com.samsung.music.qs.lagfix.core.OneUiVersion;
+import com.samsung.music.qs.lagfix.core.Platform;
 import com.samsung.music.qs.lagfix.core.Presets;
 import com.samsung.music.qs.lagfix.core.StatusEvaluator;
 import io.github.libxposed.service.HookedTarget;
@@ -68,6 +74,11 @@ public final class Diagnostics {
 
     public static StatusEvaluator.Input input(FrameworkInfo fw, StatusStore.Report report, ModuleConfig config) {
         StatusEvaluator.Input in = new StatusEvaluator.Input();
+        in.samsung = DeviceNames.isSamsung(Build.MANUFACTURER);
+        in.sdk = Build.VERSION.SDK_INT;
+        in.oneUiProperty = report == null ? null : report.string(Contract.R_ONEUI_PROP);
+        in.semPlatformInt = report == null ? -1 : report.json.optInt(Contract.R_SEM_PLATFORM, -1);
+        if (in.semPlatformInt < 0) in.semPlatformInt = semPlatformInt();
         in.serviceBound = fw.bound;
         in.frameworkName = fw.name;
         in.frameworkVersion = fw.version;
@@ -101,11 +112,19 @@ public final class Diagnostics {
         }
         line(sb, "Android", Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + "), patch " + Build.VERSION.SECURITY_PATCH);
         String oneUiRaw = report == null ? null : report.string(Contract.R_ONEUI_PROP);
-        String oneUi = OneUiVersion.fromProperty(oneUiRaw);
         int sem = report == null ? -1 : report.json.optInt(Contract.R_SEM_PLATFORM, -1);
         if (sem < 0) sem = semPlatformInt();
-        line(sb, "One UI", oneUi != null ? oneUi + " (" + oneUiRaw + ")"
-                : (sem > 0 ? "unknown (SEM_PLATFORM_INT " + sem + ")" : "unknown until System UI reports"));
+        String oneUi = Platform.oneUi(oneUiRaw, sem);
+        String raw = (oneUiRaw != null ? oneUiRaw : "") + (sem > 0 ? (oneUiRaw != null ? ", " : "") + "SEM " + sem : "");
+        line(sb, "One UI", oneUi != null ? oneUi + (raw.isEmpty() ? "" : " (" + raw + ")") : "unknown until System UI reports");
+        Platform.Support support = Platform.support(DeviceNames.isSamsung(Build.MANUFACTURER), oneUi, Build.VERSION.SDK_INT);
+        line(sb, "Platform", switch (support) {
+            case VERIFIED -> "One UI 9 / Android 17: supported (verified)";
+            case NEWER -> "newer than One UI 9 / Android 17: untested, hooks resolve per target";
+            case OLDER -> "older than One UI 9: untested, some hooks may be skipped";
+            case NOT_SAMSUNG -> "not Samsung";
+            case UNKNOWN -> "unknown until System UI reports";
+        });
         line(sb, "Firmware", Build.DISPLAY);
         String suiVersion = report == null ? null : report.string(Contract.R_SYSTEMUI_VERSION);
         long suiCode = report == null ? -1 : report.json.optLong(Contract.R_SYSTEMUI_VERSION_CODE, -1);

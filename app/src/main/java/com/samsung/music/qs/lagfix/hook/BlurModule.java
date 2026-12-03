@@ -1,3 +1,9 @@
+/*
+ * ShadeSwitch: a modified fork of cybr47/ShadeSwitch (https://github.com/cybr47/ShadeSwitch),
+ * which is based on Samsung QS Lag Fix (https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix).
+ * Copyright (c) 2026 the upstream authors. Modifications copyright (c) 2026 supermegadude.
+ * Licensed under the Apache License, Version 2.0; see LICENSE and NOTICE.
+ */
 package com.samsung.music.qs.lagfix.hook;
 
 import android.os.Bundle;
@@ -25,13 +31,13 @@ final class BlurModule extends HookModule implements HookRuntime.ReportSource {
 
     @Override
     void install(ClassLoader loader) {
-        String hookId = HookTargets.BLUR_RADIUS;
         runtime.addReportSource(id, this);
-        Class<?> interactor = findClass(loader, HookTargets.BLUR_INTERACTOR);
-        if (interactor == null) {
-            runtime.missing(hookId, "class not found");
-            return;
-        }
+        resolveClass(loader, HookTargets.BLUR_RADIUS, HookTargets.BLUR_INTERACTOR,
+                HookTargets.CONTRACT_BLUR_INTERACTOR, this::hookInteractor, null);
+    }
+
+    private void hookInteractor(Class<?> interactor) {
+        String hookId = HookTargets.BLUR_RADIUS;
         Method builder = findDeclared(interactor, HookTargets.BLUR_BUILDER_METHOD, 1);
         if (builder == null || builder.getParameterTypes()[0] != int.class) {
             runtime.missing(hookId, HookTargets.BLUR_BUILDER_METHOD + "(int) not found");

@@ -4,3 +4,21 @@ Copyright (c) 2026
 This project implements an optimization for Samsung's AudioVisSeekBar by modifying the 'stepX' parameter.
 
 If you use, redistribute, or incorporate this specific optimization (modifying 'stepX' in MultiWaveAreaTrackRenderer) into another module, project, or ROM, you MUST provide clear acknowledgement of this project as the original source of the tweak in your documentation, NOTICE file, or "About" section.
+
+----------------------------------------------------------------------
+ShadeSwitch (this repository)
+https://github.com/supermegadude/ShadeSwitch
+
+This is a modified fork of cybr47/ShadeSwitch (https://github.com/cybr47/ShadeSwitch),
+which is itself based on Samsung QS Lag Fix
+(https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix). The notice above is
+the upstream notice, kept unchanged. As it requires, the original optimisation (raising
+'stepX' in MultiWaveAreaTrackRenderer) is credited to that project here, in the README and
+in the app's "About and credits" card.
+
+Modifications copyright (c) 2026 supermegadude, licensed under the Apache License 2.0:
+the upstream source files were changed (see each file's header and CHANGELOG.md), and new
+hook modules (panel blur radius, album-art colour cache, profiling probes), structural hook
+resolution for One UI 9 builds, and the companion app's presets, health check, benchmark and
+Hook Inspector were added. Tested on a Samsung Galaxy S23 Ultra (One UI 9.0, Android 17).
+Not affiliated with or endorsed by Samsung.

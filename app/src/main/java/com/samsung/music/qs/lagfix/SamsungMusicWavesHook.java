@@ -1,3 +1,11 @@
+/*
+ * ShadeSwitch: a modified fork of cybr47/ShadeSwitch (https://github.com/cybr47/ShadeSwitch),
+ * which is based on Samsung QS Lag Fix (https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix).
+ * Copyright (c) 2026 the upstream authors. Modifications copyright (c) 2026 supermegadude.
+ * Licensed under the Apache License, Version 2.0; see LICENSE and NOTICE.
+ *
+ * This file was modified from the upstream version: rewritten for the modular hook runtime.
+ */
 package com.samsung.music.qs.lagfix;
 
 import com.samsung.music.qs.lagfix.core.Contract;
@@ -36,7 +44,7 @@ public final class SamsungMusicWavesHook extends XposedModule {
         }
         try {
             runtime.loadConfig();
-            Modules.install(this, runtime, param.getClassLoader());
+            Modules.install(this, runtime, param.getClassLoader(), param.getApplicationInfo());
             runtime.log(LogBuffer.INFO, "Installed in " + param.getPackageName()
                     + " (module " + BuildConfig.VERSION_NAME + ", API " + getApiVersion() + ")", null);
         } catch (Throwable error) {

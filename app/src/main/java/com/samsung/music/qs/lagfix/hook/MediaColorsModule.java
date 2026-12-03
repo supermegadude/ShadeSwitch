@@ -1,3 +1,9 @@
+/*
+ * ShadeSwitch: a modified fork of cybr47/ShadeSwitch (https://github.com/cybr47/ShadeSwitch),
+ * which is based on Samsung QS Lag Fix (https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix).
+ * Copyright (c) 2026 the upstream authors. Modifications copyright (c) 2026 supermegadude.
+ * Licensed under the Apache License, Version 2.0; see LICENSE and NOTICE.
+ */
 package com.samsung.music.qs.lagfix.hook;
 
 import android.graphics.Bitmap;
@@ -30,13 +36,13 @@ final class MediaColorsModule extends HookModule implements HookRuntime.ReportSo
 
     @Override
     void install(ClassLoader loader) {
-        String hookId = HookTargets.MEDIA_COLOR_CACHE;
         runtime.addReportSource(id, this);
-        Class<?> extractor = findClass(loader, HookTargets.MEDIA_COLOR_EXTRACTOR);
-        if (extractor == null) {
-            runtime.missing(hookId, "class not found");
-            return;
-        }
+        resolveClass(loader, HookTargets.MEDIA_COLOR_CACHE, HookTargets.MEDIA_COLOR_EXTRACTOR,
+                HookTargets.CONTRACT_COLOR_EXTRACTOR, this::hookExtractor, null);
+    }
+
+    private void hookExtractor(Class<?> extractor) {
+        String hookId = HookTargets.MEDIA_COLOR_CACHE;
         Method extract = findDeclared(extractor, HookTargets.EXTRACT_COLORS_METHOD, 1);
         if (extract == null || extract.getParameterTypes()[0] != Drawable.class || extract.getReturnType().isPrimitive()) {
             runtime.missing(hookId, HookTargets.EXTRACT_COLORS_METHOD + "(Drawable) not found");

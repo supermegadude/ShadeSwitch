@@ -1,5 +1,13 @@
 # ShadeSwitch: Samsung One UI Quick Settings lag fix
 
+> **A modified fork of [cybr47/ShadeSwitch](https://github.com/cybr47/ShadeSwitch)**, which is based on
+> [Samsung QS Lag Fix](https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix). The original
+> idea and base implementation, raising the media wave's `stepX` in `MultiWaveAreaTrackRenderer`, are theirs.
+> See [Credits and upstream attribution](#credits-and-upstream-attribution) for what this fork changed.
+>
+> Built for **One UI 9 (Android 17 / API 37)** on Samsung Galaxy phones and tablets.
+> Physically tested on a **Galaxy S23 Ultra**.
+
 An LSPosed module (modern **libxposed API 102**) that cuts the work System UI does while the
 Quick Settings / notification shade is open on Samsung One UI, plus a companion app to check
 that it is running, pick a preset, tune each optimisation and measure the result on your own phone.
@@ -11,21 +19,25 @@ that it is running, pick a preset, tune each optimisation and measure the result
 - **Basic mode** with four presets and a one-tap Quick Health Check. **Advanced mode** with
   per-module controls, a Hook Inspector, a before/after benchmark and exportable logs.
 
-Primary test device: **Galaxy S23 Ultra** (SM-S918U1), One UI 9.0, Android 17.
+Primary test device: **Galaxy S23 Ultra** (SM-S918U1), One UI 9.0, Android 17. Other One UI 9
+devices are supported through the same System UI classes plus a structural fallback (below); reports
+from other models are very welcome.
+
+## Credits and upstream attribution
+| Project | Credit |
+| --- | --- |
+| [Samsung QS Lag Fix](https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix) (originally for UN1CA) | The original optimisation: raise `stepX` in Samsung's `MultiWaveAreaTrackRenderer` so the media wave samples fewer points per frame |
+| [cybr47/ShadeSwitch](https://github.com/cybr47/ShadeSwitch) by **cybr47** (direct upstream of this fork) | ShadeSwitch's base implementation: the move to libxposed API 102, One UI 9 colourful-wave support, CI and packaging |
+| This fork ([supermegadude/ShadeSwitch](https://github.com/supermegadude/ShadeSwitch)) | Rebuilt as independent hook modules; added panel blur and album-art colour optimisations, structural hook resolution for One UI 9 builds, profiling probes, the companion app (presets, Quick Health Check, benchmark, Hook Inspector, logs), and the research below |
+
+All three are Apache License 2.0. Upstream's [NOTICE](NOTICE) is kept unchanged, with this fork's
+modification notice added. The app's **About and credits** card links to all three.
 
 > Honest expectations: on the S23 Ultra the module measurably reduces the work it targets
 > (wave drawing −34…−43%, fewer missed frames on System UI's main thread), but whole-pipeline
 > jank measured with `gfxinfo` did not change. Most shade cost is Samsung's own layout and
 > rendering, and on the test phone the biggest avoidable cost came from **another Xposed
 > module**. The app shows you which one. See [Findings](#what-actually-makes-quick-settings-lag).
-
-## Origin
-Forked from [cybr47/ShadeSwitch](https://github.com/cybr47/ShadeSwitch) (Apache 2.0), whose
-optimisation came from Samsung QS Lag Fix / OneUI-QSlagfix (originally for UN1CA 3): raise the
-media-player wave's sampling step so fewer points are computed per frame. This fork moves it to
-libxposed API 102, verifies every hook target against the One UI 9 System UI dex, and grows it into
-a set of measured, independently switchable optimisations with an app to check and benchmark them.
-See [NOTICE](NOTICE).
 
 ## What actually makes Quick Settings lag
 Measured on a Galaxy S23 Ultra (One UI 9.0, System UI 17) by sampling System UI's main thread
@@ -121,7 +133,7 @@ Any change here switches the preset label to **Custom**. Picking a preset update
 ## Install
 1. Root with an LSPosed implementation that supports **libxposed API 102** (tested: Vector 2.2
    on KernelSU + Zygisk Next).
-2. Download `ShadeSwitch-v1.0.0.apk` from [Releases](../../releases) and check its SHA-256.
+2. Download the latest `ShadeSwitch-v*.apk` from [Releases](../../releases) and check its SHA-256.
 3. Install it, then in your LSPosed manager enable **ShadeSwitch** and make sure the scope is
    **System UI (com.android.systemui)**.
 4. Restart System UI (reboot, or `adb shell su -c killall com.android.systemui`).
@@ -131,18 +143,35 @@ Any change here switches the preset label to **Custom**. Picking a preset update
 Updating: install the new APK over the old one, then restart System UI. The banner says
 *System UI restart required* until you do.
 
-## Compatibility
+## Compatibility and testing
+**Physical testing was done on a Samsung Galaxy S23 Ultra** (SM-S918U1, One UI 9.0, Android 17,
+System UI 17). Support for other One UI 9 Galaxy devices comes from analysis of the One UI 9 System UI
+dex plus defensive, structure-based hooking. It has not been run on those devices yet, so please send
+the Quick Health Check and exported log from yours.
+
 | | |
 | --- | --- |
-| Verified | Galaxy S23 Ultra (SM-S918U1), One UI 9.0, Android 17, System UI 17 (37). Hook targets also checked against a second One UI 9 System UI 17 region build. |
-| Expected | Other Samsung devices on One UI 9 with the same System UI classes |
-| Unknown | One UI 6–8 and future builds: classes may be renamed. The Hook Inspector shows which hooks resolve. Unresolved hooks are skipped, never forced. |
+| Tested on hardware | Galaxy S23 Ultra, One UI 9.0 / Android 17 (API 37) |
+| Designed for | Galaxy phones and tablets on One UI 9 (Android 17): S26 / S25 / S24 / S23 series, Z Fold / Z Flip, A series, Tab S series. They share System UI's class names on a given One UI release. |
+| Older / newer | One UI 8 and earlier, or later releases: untested. Hooks that resolve are used, the rest are skipped. The health check labels the platform. |
 | Framework | libxposed API 102 (Vector / LSPosed builds that support it). Legacy Xposed API is not supported. |
 
-**Safe fallbacks:** every hook resolves its whole class/method/field contract before attaching
-and refuses ambiguous overloads, so a mismatch on a new firmware leaves that part of System UI
-stock. Interceptor bodies catch their own errors, the module runs in protective exception mode,
-and no IPC blocks System UI's main thread.
+**How hooks find their targets on other devices:**
+1. Known class names verified in the One UI 9 System UI dex (instant, the normal case).
+2. If a build moved a class, a **structural scan** of System UI's own dex files finds the class with
+   exactly the fields and method signatures the hook uses. It runs once on a background thread
+   (≈0.2 s on the S23 Ultra), is cached until the next firmware update, and refuses ambiguous matches.
+3. Anything still missing is skipped and shown as *not on this build*. Nothing is forced.
+
+**Android 17 rules respected:**
+- No static field is ever written; Android 17 makes static finals unmodifiable.
+- Only instance `stepX` fields are written. If a future release blocks those, the module stops writing and reports it.
+- No `MessageQueue` internals are touched, and nothing blocks System UI's main thread.
+- The app targets API 37.
+
+**Safe fallbacks:** every hook resolves its whole class/method/field contract before attaching and
+refuses ambiguous overloads, interceptor bodies catch their own errors, and the module runs in
+protective exception mode, so a mismatch leaves that part of System UI stock.
 
 ## Troubleshooting
 | Symptom | Fix |
@@ -182,7 +211,10 @@ secrets (optionally `KEYSTORE_ALIAS`, `KEY_PASSWORD`) it signs both APKs. Withou
 uploads them unsigned. Architecture and project rules: [CLAUDE.md](CLAUDE.md). Hook target
 evidence: [docs/ONEUI9-ANALYSIS.md](docs/ONEUI9-ANALYSIS.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## License
-Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Not affiliated with Samsung.
+## License and credits
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). This is a modified fork of
+[cybr47/ShadeSwitch](https://github.com/cybr47/ShadeSwitch) by cybr47, based on
+[Samsung QS Lag Fix](https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix), whose
+`stepX` optimisation it builds on. Not affiliated with Samsung.
 The Java package name `com.samsung.music.qs.lagfix` is inherited from the upstream project and
 kept so existing installs update in place.

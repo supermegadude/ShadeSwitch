@@ -1,3 +1,9 @@
+/*
+ * ShadeSwitch: a modified fork of cybr47/ShadeSwitch (https://github.com/cybr47/ShadeSwitch),
+ * which is based on Samsung QS Lag Fix (https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix).
+ * Copyright (c) 2026 the upstream authors. Modifications copyright (c) 2026 supermegadude.
+ * Licensed under the Apache License, Version 2.0; see LICENSE and NOTICE.
+ */
 package com.samsung.music.qs.lagfix.hook;
 
 import android.annotation.SuppressLint;
@@ -123,6 +129,9 @@ final class ProbeModule extends HookModule implements HookRuntime.ReportSource {
 
     /** Main looper (or install): hook everything while profiling, unhook otherwise. */
     private void update(boolean on) {
+        // Wave classes found by the structural scan resolve after install.
+        if (wave.legacyDraw != null) targets.putIfAbsent(HookTargets.LEGACY_DRAW, wave.legacyDraw);
+        if (wave.colorfulDraw != null) targets.putIfAbsent(HookTargets.COLORFUL_DRAW, wave.colorfulDraw);
         int active = 0;
         for (Map.Entry<String, Method> entry : targets.entrySet()) {
             String hookId = entry.getKey();

@@ -1,3 +1,9 @@
+/*
+ * ShadeSwitch: a modified fork of cybr47/ShadeSwitch (https://github.com/cybr47/ShadeSwitch),
+ * which is based on Samsung QS Lag Fix (https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix).
+ * Copyright (c) 2026 the upstream authors. Modifications copyright (c) 2026 supermegadude.
+ * Licensed under the Apache License, Version 2.0; see LICENSE and NOTICE.
+ */
 package com.samsung.music.qs.lagfix.core;
 
 import java.util.ArrayList;
@@ -102,6 +108,32 @@ public final class HookTargets {
     public static final String LAYOUT_REQUEST_METHOD = "requestLayout";
     /** Verified: One UI 9 SystemUI 17 (classes3.dex). */
     public static final List<String> SHADE_WINDOW_VIEW = List.of("com.android.systemui.shade.NotificationShadeWindowView");
+
+    // ---------------------------------------------------------------- structural contracts
+    // Fallback when none of the class names above exists (a One UI 9 build that moved a class to
+    // another package). Members are exactly those the hooks use, as seen in the S23U dex.
+
+    public static final ClassContract CONTRACT_LEGACY_RENDERER = ClassContract
+            .builder(LEGACY_WAVE, "MultiWaveAreaTrackRenderer")
+            .intField(STEP_FIELD).noField(WAVE_STYLES_FIELD).build();
+    public static final ClassContract CONTRACT_WAVE_STYLE = ClassContract
+            .builder(COLORFUL_STYLE, "MultiWaveAreaTrackRenderer$WaveStyle")
+            .intField(STEP_FIELD).build();
+    public static final ClassContract CONTRACT_COLORFUL_RENDERER = ClassContract
+            .builder(COLORFUL_UPDATES, "MultiWaveAreaTrackRenderer")
+            .collectionField(WAVE_STYLES_FIELD).method(SET_WAVE_STYLES, "java.util.List").build();
+    public static final ClassContract CONTRACT_BLUR_INTERACTOR = ClassContract
+            .builder(BLUR_RADIUS, "SecPanelWindowBlurInteractor")
+            .method(BLUR_BUILDER_METHOD, "int").build();
+    public static final ClassContract CONTRACT_COLOR_EXTRACTOR = ClassContract
+            .builder(MEDIA_COLOR_CACHE, "MediaShaderColorExtractor")
+            .method(EXTRACT_COLORS_METHOD, "android.graphics.drawable.Drawable").build();
+
+    /** Every contract the dex scan looks for, in one pass. */
+    public static final List<ClassContract> CONTRACTS = List.of(CONTRACT_LEGACY_RENDERER, CONTRACT_WAVE_STYLE,
+            CONTRACT_COLORFUL_RENDERER, CONTRACT_BLUR_INTERACTOR, CONTRACT_COLOR_EXTRACTOR);
+    /** Only classes under this descriptor prefix are considered by the scan. */
+    public static final String SCAN_DESCRIPTOR_PREFIX = "Lcom/android/systemui/";
 
     /** A method timed while profiling is on. Matched by name and parameter count. */
     public static final class Probe {

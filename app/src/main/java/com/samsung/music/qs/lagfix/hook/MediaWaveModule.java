@@ -1,3 +1,9 @@
+/*
+ * ShadeSwitch: a modified fork of cybr47/ShadeSwitch (https://github.com/cybr47/ShadeSwitch),
+ * which is based on Samsung QS Lag Fix (https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix).
+ * Copyright (c) 2026 the upstream authors. Modifications copyright (c) 2026 supermegadude.
+ * Licensed under the Apache License, Version 2.0; see LICENSE and NOTICE.
+ */
 package com.samsung.music.qs.lagfix.hook;
 
 import com.samsung.music.qs.lagfix.core.HookTargets;
@@ -38,10 +44,23 @@ final class MediaWaveModule extends HookModule {
 
     @Override
     void install(ClassLoader loader) {
-        guarded(HookTargets.LEGACY_WAVE, () -> installLegacy(loader));
-        Class<?>[] style = new Class<?>[1];
-        guarded(HookTargets.COLORFUL_STYLE, () -> style[0] = installColorfulStyle(loader));
-        guarded(HookTargets.COLORFUL_UPDATES, () -> installColorfulUpdates(loader, style[0]));
+        resolveClass(loader, HookTargets.LEGACY_WAVE, HookTargets.LEGACY_RENDERER, HookTargets.CONTRACT_LEGACY_RENDERER,
+                renderer -> guarded(HookTargets.LEGACY_WAVE, () -> installLegacy(loader, renderer)),
+                () -> runtime.missing(HookTargets.LEGACY_DRAW, "renderer class not found"));
+        // The renderer hook re-applies the style's stepX, so it is resolved after the style.
+        resolveClass(loader, HookTargets.COLORFUL_STYLE, HookTargets.COLORFUL_WAVE_STYLE, HookTargets.CONTRACT_WAVE_STYLE,
+                style -> {
+                    Class<?>[] hooked = new Class<?>[1];
+                    guarded(HookTargets.COLORFUL_STYLE, () -> hooked[0] = installColorfulStyle(style));
+                    resolveClass(loader, HookTargets.COLORFUL_UPDATES, HookTargets.COLORFUL_RENDERER,
+                            HookTargets.CONTRACT_COLORFUL_RENDERER,
+                            renderer -> guarded(HookTargets.COLORFUL_UPDATES, () -> installColorfulUpdates(renderer, hooked[0])),
+                            () -> runtime.missing(HookTargets.COLORFUL_DRAW, "renderer class not found"));
+                },
+                () -> {
+                    runtime.missing(HookTargets.COLORFUL_UPDATES, "WaveStyle class not found");
+                    runtime.missing(HookTargets.COLORFUL_DRAW, "WaveStyle class not found");
+                });
     }
 
     private void guarded(String hookId, Runnable step) {
@@ -54,14 +73,8 @@ final class MediaWaveModule extends HookModule {
 
     // ---------------------------------------------------------------- legacy renderer
 
-    private void installLegacy(ClassLoader loader) {
+    private void installLegacy(ClassLoader loader, Class<?> renderer) {
         String hookId = HookTargets.LEGACY_WAVE;
-        Class<?> renderer = findClass(loader, HookTargets.LEGACY_RENDERER);
-        if (renderer == null) {
-            runtime.missing(hookId, "class not found");
-            runtime.missing(HookTargets.LEGACY_DRAW, "class not found");
-            return;
-        }
         legacyDraw = findDraw(renderer);
         if (legacyDraw == null) {
             // One UI 9: the progress drawable samples the wave, reading renderer.stepX.
@@ -87,13 +100,8 @@ final class MediaWaveModule extends HookModule {
 
     // ---------------------------------------------------------------- colourful renderer
 
-    private Class<?> installColorfulStyle(ClassLoader loader) {
+    private Class<?> installColorfulStyle(Class<?> style) {
         String hookId = HookTargets.COLORFUL_STYLE;
-        Class<?> style = findClass(loader, HookTargets.COLORFUL_WAVE_STYLE);
-        if (style == null) {
-            runtime.missing(hookId, "class not found");
-            return null;
-        }
         Field step;
         try {
             step = intField(style, HookTargets.STEP_FIELD);
@@ -111,14 +119,8 @@ final class MediaWaveModule extends HookModule {
         return style;
     }
 
-    private void installColorfulUpdates(ClassLoader loader, Class<?> style) {
+    private void installColorfulUpdates(Class<?> renderer, Class<?> style) {
         String hookId = HookTargets.COLORFUL_UPDATES;
-        Class<?> renderer = findClass(loader, HookTargets.COLORFUL_RENDERER);
-        if (renderer == null) {
-            runtime.missing(hookId, "class not found");
-            runtime.missing(HookTargets.COLORFUL_DRAW, "class not found");
-            return;
-        }
         colorfulDraw = findDraw(renderer);
         if (colorfulDraw == null) runtime.missing(HookTargets.COLORFUL_DRAW, "no onDraw/draw(Canvas) declared");
         if (style == null || styleTracker == null) {
@@ -210,8 +212,12 @@ final class MediaWaveModule extends HookModule {
             }
         }
         if (hooked > 0) {
+            // Android 17 blocks reflective writes to static finals only; instance finals stay writable.
+            // If a future release blocks them too, InstanceTracker stops writing and the error shows here.
+            boolean finalField = java.lang.reflect.Modifier.isFinal(tracker.field().getModifiers());
             runtime.attached(hookId, constructors[0].getDeclaringClass().getSimpleName() + ": "
-                    + hooked + "/" + constructors.length + " constructors");
+                    + hooked + "/" + constructors.length + " constructors"
+                    + (finalField ? " · " + HookTargets.STEP_FIELD + " is an instance final" : ""));
         } else {
             runtime.failed(hookId, lastError == null ? new IllegalStateException("no constructor hooked") : lastError);
         }

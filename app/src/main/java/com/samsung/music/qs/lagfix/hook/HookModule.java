@@ -1,6 +1,13 @@
+/*
+ * ShadeSwitch: a modified fork of cybr47/ShadeSwitch (https://github.com/cybr47/ShadeSwitch),
+ * which is based on Samsung QS Lag Fix (https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix).
+ * Copyright (c) 2026 the upstream authors. Modifications copyright (c) 2026 supermegadude.
+ * Licensed under the Apache License, Version 2.0; see LICENSE and NOTICE.
+ */
 package com.samsung.music.qs.lagfix.hook;
 
 import android.graphics.Canvas;
+import com.samsung.music.qs.lagfix.core.ClassContract;
 import com.samsung.music.qs.lagfix.core.HookTargets;
 import com.samsung.music.qs.lagfix.core.ModuleConfig;
 import io.github.libxposed.api.XposedInterface;
@@ -51,6 +58,41 @@ abstract class HookModule {
 
     void debug(String message) {
         runtime.debug(id, message);
+    }
+
+    // ---------------------------------------------------------------- class resolution
+
+    /**
+     * Resolves a hook target class: known names first (synchronous, as before); if none exists,
+     * the structural dex scan (asynchronous, background thread, cached per System UI build).
+     * {@code then} runs exactly once with the class, on the calling thread for a known name or on
+     * the main looper after a scan; otherwise the hook is reported missing and {@code alsoMissing} runs.
+     */
+    final void resolveClass(ClassLoader loader, String hookId, List<String> names, ClassContract contract,
+                            java.util.function.Consumer<Class<?>> then, Runnable alsoMissing) {
+        DexScanner scanner = runtime.scanner;
+        Class<?> known = scanner != null && scanner.forced() ? null : findClass(loader, names);
+        if (known != null) {
+            then.accept(known);
+            return;
+        }
+        if (scanner == null || !scanner.enabled()) {
+            runtime.missing(hookId, "class not found");
+            if (alsoMissing != null) alsoMissing.run();
+            return;
+        }
+        runtime.idle(hookId, "no known class name on this build; scanning System UI for " + contract.describe());
+        scanner.resolve(contract, type -> {
+            try {
+                then.accept(type);
+                runtime.appendDetail(hookId, " · found by structure: " + type.getName());
+            } catch (Throwable error) {
+                runtime.failed(hookId, error);
+            }
+        }, () -> {
+            runtime.missing(hookId, "class not found by name or by structure (" + contract.describe() + ")");
+            if (alsoMissing != null) alsoMissing.run();
+        });
     }
 
     // ---------------------------------------------------------------- reflection helpers

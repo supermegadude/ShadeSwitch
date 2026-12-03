@@ -1,3 +1,9 @@
+/*
+ * ShadeSwitch: a modified fork of cybr47/ShadeSwitch (https://github.com/cybr47/ShadeSwitch),
+ * which is based on Samsung QS Lag Fix (https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix).
+ * Copyright (c) 2026 the upstream authors. Modifications copyright (c) 2026 supermegadude.
+ * Licensed under the Apache License, Version 2.0; see LICENSE and NOTICE.
+ */
 package com.samsung.music.qs.lagfix.hook;
 
 import android.annotation.SuppressLint;
@@ -208,6 +214,16 @@ public final class HookRuntime {
         state.status = Contract.STATUS_MISSING;
         state.detail = detail;
         log(LogBuffer.INFO, "Hook target not on this build: " + id + " — " + detail, null);
+    }
+
+    /** Structural fallback resolver; set once by {@link Modules#install}. */
+    DexScanner scanner;
+
+    /** Adds to an attached hook's detail (e.g. how its class was found). */
+    public void appendDetail(String id, String extra) {
+        HookState state = state(id);
+        state.detail = state.detail + extra;
+        markDirty();
     }
 
     public void idle(String id, String detail) {

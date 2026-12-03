@@ -1,4 +1,12 @@
+/*
+ * ShadeSwitch: a modified fork of cybr47/ShadeSwitch (https://github.com/cybr47/ShadeSwitch),
+ * which is based on Samsung QS Lag Fix (https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix).
+ * Copyright (c) 2026 the upstream authors. Modifications copyright (c) 2026 supermegadude.
+ * Licensed under the Apache License, Version 2.0; see LICENSE and NOTICE.
+ */
 package com.samsung.music.qs.lagfix.app;
+
+import com.samsung.music.qs.lagfix.BuildConfig;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -217,6 +225,30 @@ public final class MainActivity extends Activity {
         LinearLayout device = v.card(pane, "This phone");
         basicDevice = v.mono("");
         device.addView(basicDevice);
+        buildAbout(pane);
+    }
+
+    /** Credits, on both tabs. Required by the upstream NOTICE ("About" section acknowledgement). */
+    private void buildAbout(LinearLayout pane) {
+        LinearLayout about = v.card(pane, "About and credits");
+        about.addView(v.body("ShadeSwitch " + BuildConfig.VERSION_NAME + " is a modified fork of cybr47/ShadeSwitch, "
+                + "which builds on Samsung QS Lag Fix (Xposed-Modules-Repo/com.samsung.music.qs.lagfix). "
+                + "The original optimisation, raising the media wave's stepX in MultiWaveAreaTrackRenderer, comes from that project."));
+        about.addView(v.muted("Added in this fork: panel blur and album-art colour modules, structural hook resolution for "
+                + "One UI 9 builds, profiling probes, presets, Quick Health Check, benchmark and Hook Inspector. "
+                + "Tested on a Galaxy S23 Ultra (One UI 9.0, Android 17). Apache License 2.0; see NOTICE."));
+        v.buttons(about,
+                v.button("This fork", x -> open("https://github.com/supermegadude/ShadeSwitch")),
+                v.button("Upstream", x -> open("https://github.com/cybr47/ShadeSwitch")),
+                v.button("Original", x -> open("https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix")));
+    }
+
+    private void open(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+        } catch (Throwable error) {
+            android.widget.Toast.makeText(this, url, android.widget.Toast.LENGTH_LONG).show();
+        }
     }
 
     // ---------------------------------------------------------------- Advanced
@@ -326,6 +358,7 @@ public final class MainActivity extends Activity {
         LinearLayout device = v.card(pane, "Device");
         deviceText = v.mono("");
         device.addView(deviceText);
+        buildAbout(pane);
     }
 
     // ================================================================ data

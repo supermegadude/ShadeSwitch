@@ -8,6 +8,48 @@ Hook Inspector, benchmark, logs) modes.
 
 Only `com.android.systemui` is hooked (`META-INF/xposed/scope.list`, `staticScope=true`).
 
+**Fork:** a modified fork of [cybr47/ShadeSwitch](https://github.com/cybr47/ShadeSwitch), which is
+based on Samsung QS Lag Fix ([Xposed-Modules-Repo/com.samsung.music.qs.lagfix](https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix)).
+Upstream's NOTICE requires crediting the original `stepX` tweak in docs, NOTICE or an About section:
+keep the upstream NOTICE text verbatim, the README credits, the app's "About and credits" card and
+the Apache headers on Java files (`SamsungMusicWavesHook.java` is the one upstream file, marked modified).
+
+## One UI 9 / Android 17 (API 37) compatibility
+- **Static final fields are unmodifiable** for apps targeting API 37 (reflection → IllegalAccessException,
+  JNI → crash). System UI targets 37, so this applies to code running inside it. The module writes only
+  instance `int` fields (`HookModule.intField` rejects statics). The legacy renderer's `stepX` is an
+  *instance* final (`0x0011 PUBLIC FINAL` in the dex) and stays writable on Android 17. The colourful
+  `WaveStyle.stepX` (the renderer One UI 9 actually uses) is not final. If a future release refuses a write,
+  `InstanceTracker` stops writing for that target and the error shows once in the Hook Inspector.
+- **Lock-free MessageQueue** (API 37): don't reflect on MessageQueue internals. The module doesn't.
+- **Large screens** ignore orientation/resizability limits at API 37: the app is a single scrolling
+  column with no orientation lock, so tablets and Fold inner screens are fine.
+- The companion app targets **API 37** (lint clean) and was checked on the S23U: UI, health check, export.
+- **Quick Panel:** One UI 9 lets users resize tiles, sliders and the media player and splits Sound/Display
+  modes out of the sliders ([9to5Google](https://9to5google.com/2026/05/13/samsung-one-ui-9-android-17-changelog/),
+  [SamMobile](https://www.sammobile.com/news/samsung-galaxy-one-ui-9-features/)). None of the hooked classes
+  are tile or slider classes; the media wave classes are the same whatever size the player is.
+- Platform detection: `ro.build.version.oneui` (90000 = 9.0), else `Build.VERSION.SEM_PLATFORM_INT`
+  (One UI = (value − 90000)/10000; the S23U reports 180000). `core/Platform` turns it into the health
+  check's first row. It is informational: per-hook resolution decides what works.
+
+## Hook resolution across One UI 9 devices
+1. **Known names** (`HookTargets` candidate lists), synchronous, as before. All Galaxy models on a
+   One UI 9 release share System UI's class names; this is the normal path.
+2. **Structural fallback** (`hook/DexScanner`, `core/ClassContract`, `core/DexClassNames`,
+   `core/ResolverCache`), only when no known name exists (e.g. a build that moved a class):
+   - On a background thread, reads System UI's own APK dex files, keeps classes under
+     `com/android/systemui/` whose simple name matches, loads them without initialising, and keeps the
+     single class that has *every* member of the contract (fields and exact method signatures the hook
+     uses). Two matches means none is used. Contracts contain only names seen in the S23U dex.
+   - The result is cached in System UI's device-protected cache keyed by APK path, size and mtime, so the
+     scan runs once per firmware. Measured on the S23U: 6 dex files, 40,010 classes, 192 ms.
+   - Hooks for a scanned class attach on the main looper a moment after start; the Inspector says
+     "found by structure: <class>".
+   - Testing: `adb shell setprop debug.shadeswitch.dexscan force` (skip names, use cache) or `rescan`
+     (skip names and cache), then restart System UI; `off` disables the fallback; empty = normal.
+3. Not found either way → reported as "not on this build" and skipped.
+
 ## Bottleneck research (S23 Ultra, One UI 9.0, SystemUI 17, 2026-12-02)
 Method: simpleperf/stack samples of System UI's main thread while pulling the shade
 repeatedly with media playing, dexdump of the device's SystemUI.apk and framework.jar,
@@ -55,25 +97,27 @@ Claim reduced work, not "fixes lag". Gains must be measured per device.
 | `probes` | `profiling` | `ViewRootImpl.doTraversal` / `requestLayout` (shade window only), NSSL `applyCurrentState` / `onMeasure`, shade window `onMeasure`, `SecQpBlurController.doBlur`, `QSImpl.setQsExpansion`, wave draw methods | timing, frame pacing, layout-request origins. Hooked only while profiling is on, unhooked after |
 | `core` | `enabled`, `verbose_logging`, `verbose_modules` (CSV) | `Instrumentation.callApplicationOnCreate` (context capture) | master switch, logging |
 
-Presets (`core/Presets`): **Stock** (enabled=false), **Balanced** (wave 10/8, blur stock,
-colour cache on; the default), **Smooth** (legacy 16, blur 50%), **Battery saver**
-(legacy 20, blur 25%). `Presets.match` maps any config to a preset or **Custom**; diagnostics keys
+Presets (`core/Presets`): **Stock / Off** (enabled=false), **Balanced** (wave 10/8, blur stock,
+colour cache on; the default), **Maximum smoothness** (id `smooth`: legacy 16, blur 50%),
+**Battery + performance** (id `battery`: legacy 20, blur 25%). `Presets.match` maps any config to a preset or **Custom**; diagnostics keys
 (verbose, profiling) never affect the match.
 
 ## Layout
 ```
 app/src/main/java/com/samsung/music/qs/lagfix/
   SamsungMusicWavesHook.java   libxposed entry (META-INF/xposed/java_init.list); keep name
-  core/      pure Java, no Android imports, unit-tested: ModuleConfig, Presets, StepPolicy,
+  core/      pure Java, no Android imports, unit-tested: ModuleConfig, Presets, Platform, ClassContract,
+             DexClassNames, ResolverCache, StepPolicy,
              BlurPolicy, WeakKeyCache, InstanceTracker, LatencyStats, ShadeTiming, LayoutOrigins,
              LogBuffer, OneUiVersion, DeviceNames, HookTargets, StatusEvaluator, Contract
   hook/      runs inside SystemUI: HookRuntime (config, state, logs, reporter), HookModule (base:
-             guarded install, defensive lookups), Modules (install order), ContextCapture,
+             guarded install, resolveClass, defensive lookups), DexScanner (structural fallback),
+             Modules (install order), ContextCapture,
              MediaWaveModule, BlurModule, MediaColorsModule, ProbeModule
   app/       companion app: ModuleApp (XposedService binding), ConfigStore, StatusProvider,
              StatusStore, Diagnostics, RootShell (optional System UI restart), Ui, MainActivity
 app/src/main/res/drawable/ic_launcher_{background,foreground,monochrome}.xml   adaptive vector icon
-app/src/test/java/...          JUnit 4 tests for core/
+app/src/test/java/...          JUnit 4 tests for core/ (fixture dex in app/src/test/resources/dex/)
 scripts/qs-bench.sh            adb CLI: status, presets, config, gfxinfo A/B benchmark
 scripts/verify-apks.py         APK packaging checks used by CI
 ```
@@ -105,6 +149,9 @@ scripts/verify-apks.py         APK packaging checks used by CI
   data class whose `hashCode` changes with `stepX`: never put renderer/style objects in a `HashMap`.
 - Don't add class names you haven't seen in a real SystemUI dex. New One UI builds get new
   candidates in `core/HookTargets.java`, plus a line in docs/ about which APK they came from.
+  Structural contracts follow the same rule: only members seen in a real dex, and every member must match.
+- The dex scan must never run on the startup path or the main thread, and only on a name miss.
+- Never write static fields, and never write a field through JNI.
 - Don't add hooks that skip frames, layout passes or tile refreshes: measured gain was negligible
   and the failure mode is a stuck or stale panel.
 - `core/` stays free of Android imports so `./gradlew :app:testDebugUnitTest` runs on the JVM.
@@ -117,11 +164,11 @@ JDK 17+ (CI uses 21), SDK platform 37 + build-tools 37.0.0. AGP 9.5.3, Gradle 9.
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
 python3 scripts/verify-apks.py <debug.apk> <release.apk>   # needs ANDROID_HOME and JAVA_HOME (apkanalyzer)
 ```
-targetSdk stays 36 on purpose (lint `OldTargetApi` is expected) until Android 17 behaviour
-changes have been checked on a device.
+targetSdk is 37 (checked on the S23U, One UI 9.0 / Android 17); lint reports no issues.
 Locally on this Mac: `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME=/opt/homebrew/share/android-commandlinetools`.
 
 ## Not verified here
-Class contracts were verified against One UI 9 SystemUI 17 only (two region builds, see
-docs/ONEUI9-ANALYSIS.md). On other builds, the in-app Hook Inspector reports per target whether
-the class, method and hook resolved.
+Physical testing: Galaxy S23 Ultra only. Class contracts were verified against One UI 9 SystemUI 17
+(two S23U region builds, see docs/ONEUI9-ANALYSIS.md); no other model's System UI APK was available.
+Other One UI 9 phones and tablets are expected to resolve by name, and otherwise by structure. The
+in-app Hook Inspector reports per target which path worked; ask users for the exported log.
