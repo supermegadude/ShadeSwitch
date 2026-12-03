@@ -4,7 +4,10 @@
 -keep,allowoptimization,allowobfuscation public class * extends io.github.libxposed.api.XposedModule {
     public <init>();
 }
-# BuildConfig.DEBUG=false removes the module's diagnostic calls in release.
+# libxposed service: the framework calls XposedProvider by name and talks AIDL to the binder.
+-keep class io.github.libxposed.service.** { *; }
+# App-side android.util.Log debug/info calls are stripped in release. The hook side logs through
+# XposedInterface.log() and is controlled at runtime by the "Verbose logging" switch instead.
 -assumenosideeffects class android.util.Log {
     public static int v(...);
     public static int d(...);

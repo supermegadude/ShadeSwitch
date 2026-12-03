@@ -5,7 +5,7 @@ set -euo pipefail
 : "${KEYSTORE_PASSWORD:?Missing repository secret KEYSTORE_PASSWORD}"
 sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 : "${sdk_root:?Set ANDROID_HOME or ANDROID_SDK_ROOT}"
-build_tools="$sdk_root/build-tools/36.0.0"
+build_tools="$sdk_root/build-tools/37.0.0"
 
 key_file="$(mktemp)"
 trap 'unlink "$key_file"' EXIT
@@ -50,7 +50,7 @@ PY
   printf 'Source: %s\n' "${GITHUB_SHA:-$(git rev-parse HEAD)}"
   printf 'Branch: %s\n' "${GITHUB_REF_NAME:-$(git branch --show-current)}"
   printf 'Signing: repository keystore secrets (debug and release)\n'
-  printf 'Release: R8 optimized, resource shrunk, debuggable=false, diagnostics removed\n'
+  printf 'Release: R8 optimized, resource shrunk, debuggable=false\n'
 } > artifacts/BUILD.txt
 (cd artifacts && sha256sum app-debug.apk app-release.apk > SHA256SUMS.txt)
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then

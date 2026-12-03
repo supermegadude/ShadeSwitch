@@ -30,31 +30,36 @@ jobs:
           log-accepted-android-sdk-licenses: false
       - uses: gradle/actions/setup-gradle@v6.4.1
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
       - name: Check repository signing secrets
+        id: secrets
         if: github.event_name != 'pull_request'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
-          missing=0
-          for secret_name in KEYSTORE_BASE64 KEYSTORE_PASSWORD; do
-            if [[ -z "${!secret_name}" ]]; then
-              echo "::error::Missing repository secret: $secret_name"
-              missing=1
-            fi
-          done
-          exit "$missing"
+          if [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" ]]; then
+            echo "signing=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::KEYSTORE_BASE64 / KEYSTORE_PASSWORD not set: checks run, APKs are uploaded unsigned."
+            echo "signing=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Tests, lint, debug and optimized release
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
       - name: Sign both APKs with repository keystore
-        if: github.event_name != 'pull_request'
+        if: steps.secrets.outputs.signing == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEYSTORE_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: bash scripts/package-apks.sh
+      - name: Collect unsigned APKs
+        if: github.event_name != 'pull_request' && steps.secrets.outputs.signing != 'true'
+        run: |
+          mkdir -p artifacts
+          cp app/build/outputs/apk/debug/app-debug.apk artifacts/
+          cp app/build/outputs/apk/release/app-release-unsigned.apk artifacts/
       - uses: actions/upload-artifact@v7.0.2
         if: github.event_name != 'pull_request'
         with:

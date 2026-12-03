@@ -37,3 +37,6 @@ Thumbs.db
 # Locally packaged APKs and Python cache
 artifacts/
 __pycache__/
+
+# Release APKs built locally
+dist/

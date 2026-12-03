@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify actual APK entry, scope, API packaging and release diagnostic removal."""
+"""Verify APK entry, scope, API packaging, companion components and debuggable flag."""
 import struct
 import subprocess
 import sys
@@ -33,13 +33,14 @@ for index, argument in enumerate(sys.argv[1:]):
         classes = set().union(*(defined_classes(dex) for dex in dexes))
         for entry in entries:
             assert "L" + entry.replace(".", "/") + ";" in classes, "R8 removed module entry"
-        assert not any(name.startswith("Lio/github/libxposed/") for name in classes), "compileOnly API bundled"
+        assert not any(name.startswith("Lio/github/libxposed/api/") for name in classes), "compileOnly API bundled"
+        assert "Lio/github/libxposed/service/XposedProvider;" in classes, "libxposed service library missing"
         assert "assets/xposed_init" not in apk.namelist(), "legacy entry remains"
-        if index == 1:
-            for dex in dexes:
-                for message in [b"Legacy wave sampling installed", b"Colorful renderer unavailable",
-                                b"Colorful wave sampling installed", b"Panel gesture hooks installed"]:
-                    assert message not in dex, "release contains module diagnostic strings"
+        # Hook-side diagnostics are a runtime feature (Verbose logging switch) since 3.0.0, so
+        # release builds keep their strings; check the companion components survived R8 instead.
+        manifest = apk.read("AndroidManifest.xml")
+        for component in ["StatusProvider", "MainActivity", "XposedProvider"]:
+            assert component.encode("utf-16-le") in manifest or component.encode() in manifest, component + " missing"
     sdk = os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"]
     actual = subprocess.check_output([str(Path(sdk) / "cmdline-tools/latest/bin/apkanalyzer"),
                                       "manifest", "debuggable", str(path)], text=True).strip()
