@@ -232,10 +232,10 @@ public final class MainActivity extends Activity {
                     "Samsung's full-length animations, played out completely, even if Developer options speeds the phone up. Smoothest.",
                     c -> c.animFixed(ModuleConfig.NATIVE_ANIM_DURATION)),
             new AnimChoice(AnimationPolicy.Style.SNAPPY, "Snappy  ·  0.75x",
-                    "A quarter quicker than Samsung's design. Every frame still plays.",
+                    "A quarter quicker than Samsung's design, and never slower than your phone-wide speed. Every frame still plays.",
                     c -> c.animFixed(ModuleConfig.SNAPPY_ANIM_DURATION)),
             new AnimChoice(AnimationPolicy.Style.FAST, "Fast  ·  0.35x",
-                    "Near-instant panels and pop-ups. Can feel abrupt.",
+                    "Near-instant panels and pop-ups, never slower than your phone-wide speed. Can feel abrupt.",
                     c -> c.animFixed(ModuleConfig.FAST_ANIM_DURATION)),
             new AnimChoice(AnimationPolicy.Style.SYSTEM, "System default",
                     "Follow Developer options → Animator duration scale, like stock.",
@@ -918,6 +918,11 @@ public final class MainActivity extends Activity {
                         .append("% of Samsung's length, which can look rushed. Native restores the full length.");
             } else if (phoneScale == 0) {
                 note.append(" Animations are off phone-wide, so ShadeSwitch leaves them off.");
+            } else if (ModuleConfig.ANIM_FIXED.equals(config.animMode)
+                    && config.animDuration < ModuleConfig.NATIVE_ANIM_DURATION
+                    && phoneScale < config.animDuration / 100f) {
+                note.append(" That is already quicker than ").append(AnimationPolicy.multiplier(config.animDuration))
+                        .append(", so System UI keeps ").append(scaleText(phoneScale)).append('.');
             }
         }
         if (!config.enabled) {
@@ -964,7 +969,7 @@ public final class MainActivity extends Activity {
 
     private static String durationText(int percent) {
         return "Animation length: " + AnimationPolicy.multiplier(percent) + " of Samsung's design"
-                + (percent >= ModuleConfig.NATIVE_ANIM_DURATION ? " (native)" : "");
+                + (percent >= ModuleConfig.NATIVE_ANIM_DURATION ? " (native)" : ", or your phone-wide speed if quicker");
     }
 
     private static String animText(int percent) {

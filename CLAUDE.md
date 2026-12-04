@@ -97,6 +97,13 @@ Dress Room Advanced (hooks View drawing).
   untouched. The ~25–30 ms frame at the start is Samsung composing `SecPopupDetailScene`: not offered.
 - QuickStar tile image cache (v1.3.0), two custom tile images: Samsung's open + decode 25.6–27.3 ms per
   image on the main thread → 3.6 ms reuse, on every tile-grid rebuild (first pull after each rotation).
+- Panel switch (split panels, Notifications ↔ Quick Settings, v1.3.1), phone-wide 0.5x: Snappy forced
+  0.75 before 1.3.1 (408–425 ms per switch); with min(fixed, phone-wide) 350–370 ms. Every switch drops
+  ~4–10 frames in its first ~100 ms with the module on or off: Samsung's `updateConstraints` → full shade
+  measure, Compose tile-grid recomposition, `SecPanelSplitHelper.slide` (Java streams per touch event),
+  notification-row blur. Other modules' hook machinery ~6% of that window. Then 120 fps. Not offered.
+  To swipe between panels over adb, swipe left in the empty area under the notifications (e.g. y=1800)
+  and right across the Quick Settings header (y=320): swiping across a notification dismisses it.
 Claim reduced work, not "fixes lag". Gains must be measured per device.
 
 ### Landscape / full-screen video (S23 Ultra, YouTube 4K60, 2026-12-03)
@@ -139,7 +146,8 @@ NOT_OFFERED. The README has the full matrix. Decisions worth keeping:
   the module hooks that `getFloat` overload, calls `proceed()` and returns the policy value for that one
   key only; live changes call `notifyChange` on the setting's URI (nothing is written). 1.1.0 only had the
   view clock, so it never touched Compose. Modes (`core/AnimationPolicy`): `system`, `fixed`
-  (`anim_duration`% of Samsung's design, whatever the phone-wide value: 100 native, 75 snappy, 25–50 fast)
+  (`anim_duration`% of Samsung's design: 100 native whatever the phone-wide value; below 100 (75 snappy,
+  25–50 fast) it is min(fixed, phone-wide) since v1.3.1, so a speed-up never slows a 0.5x phone down)
   and `relative` (1.1.0's `anim_scale`% of the phone-wide value). 0 and invalid values pass through.
   Tile icons: Compose `QuickTile` plays `Icon.getDrawable` (animated) only when the tile state changed and
   `expansionFraction >= 1` (QS fully open, always true for taps with split panels); Auto rotate's Lottie

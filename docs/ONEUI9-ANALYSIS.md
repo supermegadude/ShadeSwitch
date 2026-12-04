@@ -181,3 +181,24 @@ YouTube 4K60 full screen (muted), System UI sampled with `simpleperf record -g` 
   pass, but the window stayed at its old size (1080x2316 in landscape) and Samsung's postponed path
   still ran on the swipe: status bar 74 / 337 ms with it, 125 / 76 ms without. Only showing the window
   would deliver the new size, which isn't acceptable while a video plays.
+
+## Switching between the split panels (S23 Ultra build above, 2026-12-03)
+`split_quick_panel=1`. Swiping left on the notification panel opens Quick Settings, right on Quick
+Settings goes back (`QuickSettingSceneTransitionRepository: qsExpandedForPresentationFlow`). Measured
+with `gfxinfo framestats` and `simpleperf record -g` (4 kHz) over seven switches.
+
+- Each switch is ~350–430 ms of frames at 120 Hz. The first ~100 ms drops ~4–10 vsyncs in every mode,
+  module on or off (Stock first frames 36–44 ms, Snappy 34–47 ms); the rest runs at 8.3 ms intervals.
+- First frame: ~18 ms in Choreographer's animation phase (Compose recomposition), then the next frame
+  starts ~30 ms late behind touch handling. Main thread in the first 120 ms of each switch:
+  `ViewRootImpl.performTraversals` 53%; `NotificationShadeWindowView.onMeasure` 11.6% /
+  `NoRemeasureMotionLayout.onMeasure` 8.7% after `NotificationsQSContainerController.updateConstraints$1`
+  (`ConstraintSet.applyTo`, 4.6%, about 3 layout requests per switch); Compose recomposition 12.8%
+  (`QuickTile`, `SpannableGridTile`, `QuickSettingTilePanel`); `SecPanelSplitHelper.handleTouch` → `slide`
+  → `SecQSImplAnimatorManager.slide` / `executeConsumer` (Java streams, 9.4%) → `PanelTransitionAnimator.slide`;
+  NSSL `onPreDraw` / `applyCurrentState` 11%; `NotificationShelf.updateAppearance` 7.9%;
+  `ActivatableNotificationView` blur background 5%. GC (`HeapTaskDaemon`) was busy throughout.
+- Other modules: Dress Room Advanced's View.draw hooks are on 34% of stacks, but its own code plus the
+  hook bridge is ~6%; OneUIX's `NetWorkSpeed.render` re-lays out the open panel ~1/s. ShadeSwitch: 0%.
+- Animation length: phone-wide 0.5x, Snappy (0.75x fixed in 1.3.0) 408–425 ms vs system 358–375 ms.
+  1.3.1 makes speed-up styles min(fixed, phone-wide): 350–370 ms.

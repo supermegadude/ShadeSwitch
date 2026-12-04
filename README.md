@@ -87,6 +87,7 @@ code is labelled with its package). Check your own phone the same way.
 | --- | --- | --- | --- |
 | Colourful wave `onDraw`, mean / p95 | 182 / 499 µs | 104 / 178 µs | −43% / −64% |
 | Wave renderer draws in 8 s with Quick Settings open (120 Hz) | 1228 | 611 at 60 fps, 300 at 30 fps | −50% / −75% |
+| Switching between Notifications and Quick Settings (phone-wide 0.5, Snappy) | 408–425 ms in 1.3.0 (Snappy forced 0.75x) | 350–370 ms in 1.3.1 | Snappy no longer slower than the phone-wide setting; the ~100 ms start hitch is Samsung's and unchanged |
 | Wi-Fi / Bluetooth long-press detail transition (phone-wide setting 0.5) | ~205 ms, ~21 animation steps | ~405 ms, ~46 steps (Native 1.0x) · ~305 ms (Snappy) · ~145 ms (Ultra Speed) | Samsung's full-length animation restored, or shortened by choice |
 | Panel blur radius on expand | 250 | 125 at 50% (measured in 1.1.0) | −50% |
 | QuickStar custom tile image, per image per tile-grid rebuild (main thread) | 25.6–27.3 ms decode | 3.6 ms reuse | −86% |
@@ -120,7 +121,8 @@ details and evidence, is in the app (Advanced) and in `core/OptimizationCatalog.
 | 4 Views | Hardware layers | Not offered | — | — | The panel already reuses display lists; the media card redraws every frame, so a layer adds a pass |
 | 4 Views | Skipping measure / layout passes | Not offered | — | — | Leaves half-drawn or stuck panels |
 | 4 Views | Hiding footer / panel elements | Not offered | — | — | Changes the panel; QuickStar (Good Lock) does this safely |
-| 5 Animation | Animation style: Native 1.0x / Snappy 0.75x / Fast 0.25–0.5x / System | **Optimises** | Medium | Noticeable | System UI only, both clocks (views and Compose). On a 0.5x phone, Native doubles the long-press detail transition back to Samsung's ~405 ms |
+| 5 Animation | Animation style: Native 1.0x / Snappy 0.75x / Fast 0.25–0.5x / System | **Optimises** | Medium | Noticeable | System UI only, both clocks (views and Compose). On a 0.5x phone, Native doubles the long-press detail transition back to Samsung's ~405 ms; Snappy and Fast never run slower than the phone-wide setting |
+| 5 Animation | Panel switch start (Notifications ↔ Quick Settings) | Not offered | — | — | ~4–10 dropped frames in the first ~100 ms with or without the module: Samsung's constraint re-apply + full measure, tile-grid recomposition and per-touch slide work |
 | 5 Animation | Shade frame pacing | Measures | — | — | Missed vsyncs 13.9% → 10.1–11.1% (Stock vs Smooth) |
 | 6 Samsung | Good Lock / QuickStar / Theme Park | Status | — | — | Detected and shown, since they change the panel too |
 | 6 Samsung | Dynamic colour (Monet) caching | Not offered | — | — | Computed on wallpaper / theme change, not per pull |

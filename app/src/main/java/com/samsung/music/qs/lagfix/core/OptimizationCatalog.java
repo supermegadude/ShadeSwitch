@@ -163,7 +163,8 @@ public final class OptimizationCatalog {
             new OptimizationModule("animation_speed", Layer.ANIMATION, Kind.OPTIMIZATION,
                     "Animation style",
                     "Choose how long System UI's animations last: Native (Samsung's full 1.0x length, even if Developer options "
-                            + "speeds the phone up), Snappy (0.75x), Fast (0.25–0.5x) or System default. Apps keep the phone-wide setting.",
+                            + "speeds the phone up), Snappy (0.75x), Fast (0.25–0.5x) or System default. Snappy and Fast never run slower "
+                            + "than your phone-wide setting. Apps keep the phone-wide setting.",
                     "Two clocks in the System UI process only. Views: ValueAnimator.setDurationScale(float) (hidden static) is "
                             + "hooked and its argument replaced. Compose (One UI 9's Quick Settings panel, tiles, the long-press "
                             + "Wi-Fi/Bluetooth detail scene): androidx reads Settings.Global.getFloat(resolver, \"animator_duration_scale\", 1f) "

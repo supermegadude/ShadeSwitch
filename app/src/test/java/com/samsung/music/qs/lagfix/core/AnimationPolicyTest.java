@@ -25,8 +25,20 @@ public class AnimationPolicyTest {
         assertEquals(1f, AnimationPolicy.scale(0.5f, fixed(100)), 1e-6);
         assertEquals(1f, AnimationPolicy.scale(1f, fixed(100)), 1e-6);
         assertEquals(1f, AnimationPolicy.scale(2f, fixed(100)), 1e-6);
-        assertEquals(0.75f, AnimationPolicy.scale(0.5f, fixed(75)), 1e-6);
         assertEquals(0.35f, AnimationPolicy.scale(1f, fixed(35)), 1e-6);
+        assertEquals(0.75f, AnimationPolicy.scale(1f, fixed(75)), 1e-6);
+        assertEquals(0.75f, AnimationPolicy.scale(1.5f, fixed(75)), 1e-6);
+    }
+
+    @Test
+    public void speedUpStylesNeverSlowAQuickerPhoneDown() {
+        // 1.3.1: Snappy on a 0.5x phone stayed at 0.75, making the panel switch slower than stock.
+        assertEquals(0.5f, AnimationPolicy.scale(0.5f, fixed(75)), 1e-6);
+        assertEquals(0.35f, AnimationPolicy.scale(0.5f, fixed(35)), 1e-6);
+        assertEquals(0.25f, AnimationPolicy.scale(0.25f, fixed(50)), 1e-6);
+        assertEquals(0.5f, AnimationPolicy.scale(0.5f, fixed(95)), 1e-6);
+        // Native still restores the full length.
+        assertEquals(1f, AnimationPolicy.scale(0.5f, fixed(100)), 1e-6);
     }
 
     @Test

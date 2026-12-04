@@ -1,8 +1,29 @@
 # Changelog
 
 All notable changes to this fork. Versions follow [Semantic Versioning](https://semver.org/).
-Internal `versionCode` keeps increasing across all builds (1.0.0 = 4, 1.0.1 = 5, 1.0.2 = 6, 1.1.0 = 7, 1.2.0 = 8, 1.3.0 = 9)
+Internal `versionCode` keeps increasing across all builds (1.0.0 = 4, 1.0.1 = 5, 1.0.2 = 6, 1.1.0 = 7, 1.2.0 = 8, 1.3.0 = 9, 1.3.1 = 10)
 so earlier test builds update in place.
+
+## 1.3.1 — 2026-12-03
+Internal `versionCode` 10. Bug fix: Snappy made the panel switch slower on phones already sped up.
+
+### Fixed
+- **Snappy and Fast no longer slow a quicker phone down.** The fixed animation lengths below Native
+  (Snappy 0.75x, Fast 0.35x, any Advanced value under 100%) now use the phone-wide Animator
+  duration scale when that is already quicker. Before, a phone at 0.5x ran System UI at 0.75x under
+  Snappy, so switching between Notifications and Quick Settings took longer than stock. Native 1.0x
+  is unchanged: it still restores Samsung's full length on purpose.
+- S23 Ultra, phone-wide 0.5x, Snappy & Smooth, swiping between the split panels: ~408–425 ms →
+  ~350–370 ms per switch.
+
+### Measured, not changed
+- Each switch drops about 4–10 frames in its first ~100 ms, with or without ShadeSwitch (Stock:
+  first frames 36–44 ms; with the module: 34–47 ms). It is Samsung's own work on the main thread: a
+  full shade measure/layout after `NotificationsQSContainerController.updateConstraints`, Compose
+  recomposing the tile grid, `SecPanelSplitHelper.slide` on every touch event, and the notification
+  rows' blur. After that the switch runs at 120 fps. Skipping any of it would leave a half-drawn panel.
+- Hooks from other modules were ~6% of that window (Dress Room Advanced wraps every `View.draw`), and
+  OneUIX's network-speed text re-lays out the open panel about once a second.
 
 ## 1.3.0 — 2026-12-03
 Internal `versionCode` 9. Landscape and full-screen video: what makes the pull-down stutter, the part
