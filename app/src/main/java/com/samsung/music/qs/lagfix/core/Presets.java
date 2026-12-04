@@ -80,6 +80,7 @@ public final class Presets {
                     List.of("Animations: Quick Settings uses Samsung's full-length timing (1.0x), even if Developer options speeds the phone up to 0.5x. The Wi-Fi and Bluetooth pop-ups and tile icon animations play out instead of rushing",
                             "Music player: the moving wave is drawn with fewer points and at most 60 times a second",
                             "Music player: album-art colours are reused for the same cover",
+                            "QuickStar custom tile images are decoded once and reused (helps the first pull-down after rotating)",
                             "Background blur stays exactly as Samsung made it"),
                     List.of("If you had set 0.5x, panel animations now take Samsung's full time again (about twice as long)",
                             "Apps keep your phone-wide animation speed; only System UI changes")),
@@ -88,7 +89,7 @@ public final class Presets {
                     List.of(b("Animations", "0.75x"), b("Looks", "Slightly lighter blur"), b("Battery", "Normal")),
                     List.of("Animations: System UI animations take 75% of Samsung's time, start to finish",
                             "Background blur: 75% of Samsung's strength",
-                            "Music player: same wave and colour fixes as Flagship Silk"),
+                            "Music player and QuickStar tile images: same fixes as Flagship Silk"),
                     List.of("Animations are a little quicker than Samsung intended",
                             "The wallpaper behind the panel is slightly less blurred")),
             new Preset(SMOOTH, "🚀", "Ultra Speed", "Near-instant panel transitions and the least drawing work.",
@@ -104,6 +105,7 @@ public final class Presets {
                     List.of(b("Animations", "System default"), b("Looks", "Unchanged"), b("Battery", "Normal")),
                     List.of("Music player: the wave is drawn with fewer points (step 10 / 8 instead of 2)",
                             "Music player: album-art colours are reused for the same cover",
+                            "QuickStar custom tile images are decoded once and reused",
                             "Animations follow your phone-wide setting; blur and the wave's frame rate stay stock",
                             "Optional, for rooted phones: Advanced → Layer 7 can compile System UI ahead of time"),
                     List.of("None visible: the wave outline is a little less detailed if you look very closely")),
@@ -135,17 +137,22 @@ public final class Presets {
             case STOCK -> b.enabled(false);
             case SILK, BALANCED -> b.enabled(true).mediaWave(true).legacyStep(10).colorfulStep(8)
                     .blur(false).blurScale(100).mediaColors(true).waveFps(60)
+                    .tileImages(true)
                     .animFixed(ModuleConfig.NATIVE_ANIM_DURATION);
             case SNAPPY -> b.enabled(true).mediaWave(true).legacyStep(10).colorfulStep(8)
                     .blur(true).blurScale(75).mediaColors(true).waveFps(60)
+                    .tileImages(true)
                     .animFixed(ModuleConfig.SNAPPY_ANIM_DURATION);
             case SMOOTH -> b.enabled(true).mediaWave(true).legacyStep(16).colorfulStep(8)
                     .blur(true).blurScale(25).mediaColors(true).waveFps(60)
+                    .tileImages(true)
                     .animFixed(ModuleConfig.FAST_ANIM_DURATION);
             case ZERO_LOSS -> b.enabled(true).mediaWave(true).legacyStep(10).colorfulStep(8)
-                    .blur(false).blurScale(100).mediaColors(true).waveFps(0).animSystem();
+                    .blur(false).blurScale(100).mediaColors(true).waveFps(0)
+                    .tileImages(true).animSystem();
             case BATTERY -> b.enabled(true).mediaWave(true).legacyStep(20).colorfulStep(8)
                     .blur(true).blurScale(25).mediaColors(true).waveFps(30)
+                    .tileImages(true)
                     .animFixed(ModuleConfig.SNAPPY_ANIM_DURATION);
             default -> throw new IllegalArgumentException("unknown preset " + id);
         }
@@ -166,6 +173,7 @@ public final class Presets {
         return a.enabled == b.enabled && a.mediaWave == b.mediaWave && a.legacyStep == b.legacyStep
                 && a.colorfulStep == b.colorfulStep && a.blur == b.blur && a.blurScale == b.blurScale
                 && a.mediaColors == b.mediaColors && a.waveFps == b.waveFps
+                && a.tileImages == b.tileImages
                 && sameAnimation(a, b);
     }
 

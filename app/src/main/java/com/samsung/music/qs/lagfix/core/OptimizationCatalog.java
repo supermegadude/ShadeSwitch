@@ -16,12 +16,17 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Every item of the seven-layer Quick Settings audit, researched on a Galaxy S23 Ultra (One UI 9.0,
+ * Every item of the eight-layer Quick Settings audit, researched on a Galaxy S23 Ultra (One UI 9.0,
  * Android 17, System UI 17): what ShadeSwitch changes, what it only measures, the root tools, and
  * what was looked at and deliberately left alone, each with its reason. Numbers are from that phone.
  */
 public final class OptimizationCatalog {
     private OptimizationCatalog() {}
+
+    private static final String TILE_IMAGE_EVIDENCE = "S23U with two QuickStar tile images (3.6 MB each decoded): "
+            + "Samsung's open + decode took 25.6–27.3 ms per image on the main thread; reusing it takes 3.6 ms (the "
+            + "provider open and fstat that check the file). That is about 44 ms less per rebuild of the tile grid, which "
+            + "happens on the first pull-down after every rotation.";
 
     public static final List<OptimizationModule> ALL = List.of(
             // ------------------------------------------------------------ Layer 1: media
@@ -138,7 +143,7 @@ public final class OptimizationCatalog {
                     "On One UI 9 the shade moves through RenderNode properties (2 panel draws measured over 6 pull-downs), so "
                             + "display lists are reused already. A LAYER_TYPE_HARDWARE on the media card would be re-rendered on every "
                             + "wave frame and then composited: extra memory and an extra pass.",
-                    "Measured draw counts on the S23U; see the README's seven-layer audit.",
+                    "Measured draw counts on the S23U; see the README's Quick Settings audit.",
                     Impact.NONE, Tradeoff.NONE, false, List.of(), List.of()),
             new OptimizationModule("skip_passes", Layer.VIEWS, Kind.NOT_OFFERED,
                     "Skipping measure / layout passes",
@@ -223,6 +228,59 @@ public final class OptimizationCatalog {
                     "Shows which renderer System UI's drawing uses. Not changed: these are read at startup and wrong values can break drawing.",
                     "Reads debug.hwui.renderer (skiavk = Skia on Vulkan on the S23U) and ro.hwui.* cache sizes.",
                     "Informational.",
+                    Impact.NONE, Tradeoff.NONE, false, List.of(), List.of()),
+
+            // ------------------------------------------------------------ Layer 8: landscape & video
+            new OptimizationModule("tile_image_cache", Layer.LANDSCAPE, Kind.OPTIMIZATION,
+                    "QuickStar tile image cache",
+                    "Custom tile images set in QuickStar are decoded once and reused, instead of being read and decoded again "
+                            + "every time the panel is rebuilt (after every rotation, for example). A changed image is decoded again.",
+                    "QuickSettingSceneViewModel.openDrawableFromUri(Uri) opens the image through QuickStar's content provider and "
+                            + "runs BitmapFactory.decodeStream on the main thread. The hook keeps the decoded Bitmap per URI, checked "
+                            + "against the file's device, inode, size and modification time (fstat through the same provider), and "
+                            + "returns a new BitmapDrawable each call. At most 16 images / 24 MB; cleared when switched off or on "
+                            + "low memory. Only for the main user. Without custom tile images it does nothing.",
+                    TILE_IMAGE_EVIDENCE,
+                    Impact.SUBTLE, Tradeoff.NONE, false,
+                    List.of(ModuleConfig.KEY_TILE_IMAGES), List.of(HookTargets.TILE_IMAGE_CACHE)),
+            new OptimizationModule("landscape_prewarm", Layer.LANDSCAPE, Kind.NOT_OFFERED,
+                    "Pre-warming the shade after a rotation",
+                    "Not offered: it was built and tested, and Android doesn't let System UI lay out the hidden shade for "
+                            + "the new orientation before you open it, so the first swipe still did the work.",
+                    "While the shade window is hidden it keeps its old size and configuration; Samsung logs \"Orientation is "
+                            + "changed while Shade window was hidden\" and applies it on the next touch. The experiment re-applied "
+                            + "the hidden window's own layout params (WindowManager.updateViewLayout) about 0.5 s after a rotation, "
+                            + "detected through DisplayManager. System UI ran a layout pass, but the window stayed at its old size "
+                            + "(1080x2316 after turning to landscape) and Samsung's postponed path still ran on the swipe. Doing "
+                            + "it for real would mean showing the shade window while you watch, which isn't acceptable.",
+                    "S23U, YouTube full screen, rotate then swipe: status bar stall 125 / 76 ms without it, 74 / 337 ms with "
+                            + "it; Samsung's postponed path ran every time either way.",
+                    Impact.NONE, Tradeoff.NONE, false, List.of(), List.of()),
+            new OptimizationModule("landscape_layout_cache", Layer.LANDSCAPE, Kind.NOT_OFFERED,
+                    "Landscape layout caching / layout throttling",
+                    "Not offered: System UI has to lay the panel out for the new size once; skipping or caching that would "
+                            + "show a panel with the wrong shape.",
+                    "The stall is one measure/layout of the whole shade window for the new orientation (performTraversals 35% "
+                            + "of the stall, Compose grid measure 9%, QSContainerImpl.onLayout 10%). It happens once per rotation; "
+                            + "every later pull-down in the same orientation was smooth (120 frames, none over 16.7 ms).",
+                    "S23U, YouTube 4K60 full screen: first swipe after a rotation stalled the status bar 75–340 ms; the first "
+                            + "landscape pull after a System UI restart took 0.5–1 s (first frame 513 ms, worst 679 ms). Other modules hooking System UI "
+                            + "(Dress Room Advanced) were on the stack for a part of it.",
+                    Impact.NONE, Tradeoff.NONE, false, List.of(), List.of()),
+            new OptimizationModule("video_blur_scrim", Layer.LANDSCAPE, Kind.NOT_OFFERED,
+                    "Swapping blur for a scrim during video",
+                    "Not offered: the blur isn't what makes landscape pull-downs stutter. Lower the blur (Layer 2) if your GPU is the limit.",
+                    "With video playing, RenderThread had about a seventh of the main thread's samples during the stall: the "
+                            + "frame is late because the main thread is busy, not because the GPU is. SecQpBlurController.doBlur "
+                            + "was not among the stall's samples.",
+                    "simpleperf of System UI on the S23U, YouTube 4K60 full screen.",
+                    Impact.NONE, Tradeoff.NONE, false, List.of(), List.of()),
+            new OptimizationModule("media_isolation", Layer.LANDSCAPE, Kind.NOT_OFFERED,
+                    "Isolating the media card while video plays",
+                    "Not offered: the media card was 0.5% of the stall. Deferring it would make the player appear late.",
+                    "The media card (wave, artwork, colours) is already covered by Layer 1. In the landscape stall it was "
+                            + "0.5% of main-thread samples.",
+                    "simpleperf of System UI on the S23U, YouTube 4K60 full screen.",
                     Impact.NONE, Tradeoff.NONE, false, List.of(), List.of()));
 
     /** Items of {@code layer}, in catalogue order. */

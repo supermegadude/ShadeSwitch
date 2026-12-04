@@ -30,12 +30,13 @@ public final class HookTargets {
     public static final String MOD_MEDIA_COLORS = "media_colors";
     public static final String MOD_WAVE_RATE = "wave_rate";
     public static final String MOD_ANIMATION = "animation";
+    public static final String MOD_LANDSCAPE = "landscape";
     public static final String MOD_PROBES = "probes";
     public static final String MOD_CORE = "core";
 
     /** Modules whose debug lines can be switched on individually (verbose_modules). */
     public static final List<String> LOGGABLE_MODULES = List.of(
-            MOD_MEDIA_WAVE, MOD_WAVE_RATE, MOD_BLUR, MOD_MEDIA_COLORS, MOD_ANIMATION, MOD_PROBES, MOD_CORE);
+            MOD_MEDIA_WAVE, MOD_WAVE_RATE, MOD_BLUR, MOD_MEDIA_COLORS, MOD_ANIMATION, MOD_LANDSCAPE, MOD_PROBES, MOD_CORE);
 
     // ---------------------------------------------------------------- hook ids
 
@@ -49,6 +50,8 @@ public final class HookTargets {
     public static final String ANIM_SCALE = "animator-duration-scale";
     /** Compose's animation clock: reads the global setting through Settings.Global.getFloat. */
     public static final String ANIM_COMPOSE = "compose-duration-scale";
+    /** QuickStar custom tile images: decoded on the main thread whenever the tile grid re-composes. */
+    public static final String TILE_IMAGE_CACHE = "qs-tile-image-cache";
     public static final String LEGACY_DRAW = "legacy-wave-draw-profiler";
     public static final String COLORFUL_DRAW = "colorful-wave-draw-profiler";
     public static final String PROBE_SHADE_FRAMES = "probe-shade-frames";
@@ -70,7 +73,9 @@ public final class HookTargets {
     /** Hooks that change System UI behaviour (as opposed to measuring it). */
     public static final List<String> OPTIMIZATION_HOOKS = List.of(
             LEGACY_WAVE, COLORFUL_STYLE, COLORFUL_UPDATES, WAVE_RATE_VIEW, WAVE_RATE_SEEKBAR,
-            BLUR_RADIUS, MEDIA_COLOR_CACHE, ANIM_SCALE, ANIM_COMPOSE);
+            BLUR_RADIUS, MEDIA_COLOR_CACHE, ANIM_SCALE, ANIM_COMPOSE, TILE_IMAGE_CACHE);
+    /** Hooks of the landscape & video module. */
+    public static final List<String> LANDSCAPE_HOOKS = List.of(TILE_IMAGE_CACHE);
     /** Hooks whose attachment means the animation timing can take effect. */
     public static final List<String> ANIM_HOOKS = List.of(ANIM_SCALE, ANIM_COMPOSE);
     /** Hooks whose attachment means the wave frame-rate cap can take effect. */
@@ -145,6 +150,17 @@ public final class HookTargets {
     public static final String EXTRACT_COLORS_METHOD = "extractColorsFromDrawable";
 
     /**
+     * Compose Quick Settings view model (One UI 9, S23U dex classes). {@code openDrawableFromUri(Uri)}
+     * opens a QuickStar custom tile image ({@code content://com.samsung.android.qstuner.imageprovider/images/…})
+     * with {@code ContentResolver.openInputStream} and {@code BitmapFactory.decodeStream}, then wraps it in a
+     * new BitmapDrawable. It runs from {@code QuickTile}'s LaunchedEffect on the main thread every time the
+     * tile grid is composed again, e.g. on the first swipe after each rotation (measured ~8% of that stall).
+     */
+    public static final List<String> QS_SCENE_VIEW_MODEL = List.of(
+            "com.android.systemui.samsung.quicksetting.ui.panel.QuickSettingSceneViewModel");
+    public static final String OPEN_DRAWABLE_FROM_URI = "openDrawableFromUri";
+
+    /**
      * Shade frame signal. The panel's own dispatchDraw is NOT per-frame on One UI 9 (the shade
      * animates through RenderNode properties; measured 2 draws over 6 pull-downs), but the shade
      * window's traversal is: System UI re-measures and lays out the shade on every animation frame.
@@ -178,6 +194,10 @@ public final class HookTargets {
             .builder(MEDIA_COLOR_CACHE, "MediaShaderColorExtractor")
             .method(EXTRACT_COLORS_METHOD, "android.graphics.drawable.Drawable").build();
 
+    public static final ClassContract CONTRACT_QS_SCENE_VIEW_MODEL = ClassContract
+            .builder(TILE_IMAGE_CACHE, "QuickSettingSceneViewModel")
+            .method(OPEN_DRAWABLE_FROM_URI, "android.net.Uri").build();
+
     public static final ClassContract CONTRACT_WAVE_VIEW = ClassContract
             .builder(WAVE_RATE_VIEW, "WaveView")
             .field(WAVE_PLAYING_FIELD).method("onDraw", "android.graphics.Canvas").build();
@@ -188,7 +208,7 @@ public final class HookTargets {
     /** Every contract the dex scan looks for, in one pass. */
     public static final List<ClassContract> CONTRACTS = List.of(CONTRACT_LEGACY_RENDERER, CONTRACT_WAVE_STYLE,
             CONTRACT_COLORFUL_RENDERER, CONTRACT_BLUR_INTERACTOR, CONTRACT_COLOR_EXTRACTOR,
-            CONTRACT_WAVE_VIEW, CONTRACT_WAVE_DRAWABLE);
+            CONTRACT_WAVE_VIEW, CONTRACT_WAVE_DRAWABLE, CONTRACT_QS_SCENE_VIEW_MODEL);
     /** Only classes under this descriptor prefix are considered by the scan. */
     public static final String SCAN_DESCRIPTOR_PREFIX = "Lcom/android/systemui/";
 
@@ -234,7 +254,7 @@ public final class HookTargets {
     static {
         List<String> all = new ArrayList<>(List.of(
                 LEGACY_WAVE, COLORFUL_STYLE, COLORFUL_UPDATES, WAVE_RATE_VIEW, WAVE_RATE_SEEKBAR,
-                BLUR_RADIUS, MEDIA_COLOR_CACHE, ANIM_SCALE, ANIM_COMPOSE, PROBE_SHADE_FRAMES, PROBE_LAYOUT_REQUESTS, LEGACY_DRAW, COLORFUL_DRAW));
+                BLUR_RADIUS, MEDIA_COLOR_CACHE, ANIM_SCALE, ANIM_COMPOSE, TILE_IMAGE_CACHE, PROBE_SHADE_FRAMES, PROBE_LAYOUT_REQUESTS, LEGACY_DRAW, COLORFUL_DRAW));
         for (Probe probe : METHOD_PROBES) all.add(probe.id);
         all.add(CONTEXT_CAPTURE);
         ALL = Collections.unmodifiableList(all);
@@ -246,6 +266,7 @@ public final class HookTargets {
             case BLUR_RADIUS -> MOD_BLUR;
             case WAVE_RATE_VIEW, WAVE_RATE_SEEKBAR -> MOD_WAVE_RATE;
             case ANIM_SCALE, ANIM_COMPOSE -> MOD_ANIMATION;
+            case TILE_IMAGE_CACHE -> MOD_LANDSCAPE;
             case MEDIA_COLOR_CACHE, TIMING_COLOR_EXTRACT -> MOD_MEDIA_COLORS;
             case CONTEXT_CAPTURE -> MOD_CORE;
             default -> MOD_PROBES;
@@ -257,7 +278,8 @@ public final class HookTargets {
             case MOD_MEDIA_WAVE -> "Media wave sampling";
             case MOD_BLUR -> "Panel blur radius";
             case MOD_WAVE_RATE -> "Media wave frame rate";
-            case MOD_ANIMATION -> "Animation speed";
+            case MOD_ANIMATION -> "Animation style";
+            case MOD_LANDSCAPE -> "Landscape & video";
             case MOD_MEDIA_COLORS -> "Album-art colour cache";
             case MOD_PROBES -> "Profiling probes";
             case MOD_CORE -> "Core (status reporting)";
@@ -279,6 +301,7 @@ public final class HookTargets {
             case PROBE_TILE_REFRESH -> "Tile state refresh (handleRefreshState)";
             case PROBE_TILE_BIND -> "Custom tile service bind/unbind";
             case MEDIA_COLOR_CACHE -> "Album-art colour extraction cache";
+            case TILE_IMAGE_CACHE -> "QuickStar custom tile image cache";
             case TIMING_COLOR_EXTRACT -> "Album-art colour extraction";
             case LEGACY_DRAW -> "Legacy wave draw";
             case COLORFUL_DRAW -> "Colourful wave draw";
@@ -309,6 +332,7 @@ public final class HookTargets {
             case ANIM_SCALE -> "ValueAnimator." + SET_DURATION_SCALE;
             case ANIM_COMPOSE -> "Settings.Global.getFloat(\"" + ANIMATOR_DURATION_SETTING + "\")";
             case MEDIA_COLOR_CACHE -> simple(MEDIA_COLOR_EXTRACTOR.get(0)) + "." + EXTRACT_COLORS_METHOD;
+            case TILE_IMAGE_CACHE -> simple(QS_SCENE_VIEW_MODEL.get(0)) + "." + OPEN_DRAWABLE_FROM_URI;
             case LEGACY_DRAW -> simple(LEGACY_DRAW_OWNER.get(0)) + ".draw";
             case COLORFUL_DRAW -> simple(COLORFUL_RENDERER.get(0)) + ".onDraw";
             case PROBE_SHADE_FRAMES -> simple(SHADE_FRAME_HOST.get(0)) + "." + SHADE_FRAME_METHOD + " (shade window) + Choreographer";

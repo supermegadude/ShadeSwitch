@@ -197,7 +197,7 @@ public final class Diagnostics {
     private static String appliedLabel(String id) {
         return switch (id) {
             case HookTargets.BLUR_RADIUS -> "radius changes";
-            case HookTargets.MEDIA_COLOR_CACHE -> "cache hits";
+            case HookTargets.MEDIA_COLOR_CACHE, HookTargets.TILE_IMAGE_CACHE -> "cache hits";
             case HookTargets.WAVE_RATE_VIEW, HookTargets.WAVE_RATE_SEEKBAR -> "frames replayed";
             case HookTargets.ANIM_SCALE, HookTargets.ANIM_COMPOSE -> "scale changes";
             default -> "stepX writes";
@@ -251,6 +251,21 @@ public final class Diagnostics {
             sb.append("Album-art colour cache: ").append(hits).append(" hits / ").append(misses).append(" misses");
             if (hits + misses > 0) sb.append(String.format(Locale.US, " (%.0f%% reused)", 100.0 * hits / (hits + misses)));
             sb.append(", ").append(colors.optInt("cache_size")).append(" cached\n");
+        }
+        JSONObject land = report.extras(HookTargets.MOD_LANDSCAPE);
+        if (land != null) {
+            long hits = land.optLong("tile_image_hits");
+            long misses = land.optLong("tile_image_misses");
+            if (hits + misses + land.optLong("tile_image_uncacheable") > 0 || land.optLong("tile_image_decode_us", -1) >= 0) {
+                sb.append("QuickStar tile images: ").append(hits).append(" reused / ").append(misses).append(" decoded, ")
+                        .append(land.optInt("tile_image_count")).append(" cached (")
+                        .append(land.optLong("tile_image_bytes") / 1024).append(" KB)");
+                long decodeUs = land.optLong("tile_image_decode_us", -1);
+                long hitUs = land.optLong("tile_image_hit_us", -1);
+                if (decodeUs >= 0) sb.append(String.format(Locale.US, "; Samsung's decode %.1f ms", decodeUs / 1000.0));
+                if (hitUs >= 0) sb.append(String.format(Locale.US, ", reuse %.1f ms", hitUs / 1000.0));
+                sb.append('\n');
+            }
         }
         return sb.toString().trim();
     }

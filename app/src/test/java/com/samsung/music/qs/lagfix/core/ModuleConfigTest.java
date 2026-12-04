@@ -235,4 +235,17 @@ public class ModuleConfigTest {
         org.junit.Assert.assertThrows(IllegalArgumentException.class, () -> ModuleConfig.parseAssignment("anim_scale=40"));
         org.junit.Assert.assertThrows(IllegalArgumentException.class, () -> ModuleConfig.parseAssignment("anim_scale=fast"));
     }
+
+    @Test
+    public void tileImageKeyRoundTrips() {
+        ModuleConfig d = ModuleConfig.DEFAULTS;
+        assertTrue(d.tileImagesActive());
+        ModuleConfig off = d.toBuilder().tileImages(false).build();
+        assertEquals(off, ModuleConfig.from(off.toMap()));
+        assertFalse(off.tileImagesActive());
+        assertTrue(d.effectDiffersFrom(off));
+        assertFalse(d.toBuilder().enabled(false).build().tileImagesActive());
+        assertEquals(Boolean.FALSE, ModuleConfig.from(java.util.Map.of(ModuleConfig.KEY_TILE_IMAGES, false)).toMap()
+                .get(ModuleConfig.KEY_TILE_IMAGES));
+    }
 }

@@ -18,16 +18,16 @@ Quick Settings / notification shade is open on Samsung One UI, plus a companion 
 that it is running, pick a preset, tune each optimisation and measure the result on your own phone.
 
 - **Independent hook modules**, each switchable live with no reboot: media-wave sampling, a
-  media-wave frame-rate cap, album-art colour caching, panel blur radius and System UI animation style
-  (Native 1.0x, Snappy, Fast or System default), applied to both System UI's view animations and its
-  Compose Quick Settings panel.
+  media-wave frame-rate cap, album-art colour caching, QuickStar tile image caching, panel blur radius
+  and System UI animation style (Native 1.0x, Snappy, Fast or System default), applied to both System
+  UI's view animations and its Compose Quick Settings panel.
 - **Probes that only measure** the shade (frame pacing, layout passes, tile refresh and tile-service
   binding, who keeps re-laying out the shade), attached only while profiling is on.
 - **Root tools (optional):** check System UI's AOT compile state and low-memory protection, and
   compile it with `speed` (with a one-tap revert).
 - **Simple mode** with an animation-style picker, six presets, an animation & lag check and a one-tap
   Quick Health Check. **Advanced mode** groups every
-  item of the [seven-layer audit](#the-seven-layer-audit) into collapsible sections with search,
+  item of the [eight-layer audit](#the-eight-layer-audit) into collapsible sections with search,
   per-section reset, a Hook Inspector, a before/after benchmark and exportable logs.
 
 Primary test device: **Galaxy S23 Ultra** (SM-S918U1), One UI 9.0, Android 17. Other One UI 9
@@ -39,7 +39,7 @@ from other models are very welcome.
 | --- | --- |
 | [Samsung QS Lag Fix](https://github.com/Xposed-Modules-Repo/com.samsung.music.qs.lagfix) (originally for UN1CA) | The original optimisation: raise `stepX` in Samsung's `MultiWaveAreaTrackRenderer` so the media wave samples fewer points per frame |
 | [cybr47/ShadeSwitch](https://github.com/cybr47/ShadeSwitch) by **cybr47** (direct upstream of this fork) | ShadeSwitch's base implementation: the move to libxposed API 102, One UI 9 colourful-wave support, CI and packaging |
-| This fork ([supermegadude/ShadeSwitch](https://github.com/supermegadude/ShadeSwitch)) | Rebuilt as independent hook modules; added the wave frame-rate cap, panel blur, animation style (views and Compose) and album-art colour optimisations, the seven-layer audit, root AOT tools, structural hook resolution for One UI 9 builds, profiling probes, the companion app (presets, Quick Health Check, benchmark, Hook Inspector, logs), and the research below |
+| This fork ([supermegadude/ShadeSwitch](https://github.com/supermegadude/ShadeSwitch)) | Rebuilt as independent hook modules; added the wave frame-rate cap, panel blur, animation style (views and Compose) and album-art colour and tile image optimisations, the eight-layer audit, root AOT tools, structural hook resolution for One UI 9 builds, profiling probes, the companion app (presets, Quick Health Check, benchmark, Hook Inspector, logs), and the research below |
 
 All three are Apache License 2.0. Upstream's [NOTICE](NOTICE) is kept unchanged, with this fork's
 modification notice added. The app's **About and credits** card links to all three.
@@ -89,6 +89,7 @@ code is labelled with its package). Check your own phone the same way.
 | Wave renderer draws in 8 s with Quick Settings open (120 Hz) | 1228 | 611 at 60 fps, 300 at 30 fps | −50% / −75% |
 | Wi-Fi / Bluetooth long-press detail transition (phone-wide setting 0.5) | ~205 ms, ~21 animation steps | ~405 ms, ~46 steps (Native 1.0x) · ~305 ms (Snappy) · ~145 ms (Ultra Speed) | Samsung's full-length animation restored, or shortened by choice |
 | Panel blur radius on expand | 250 | 125 at 50% (measured in 1.1.0) | −50% |
+| QuickStar custom tile image, per image per tile-grid rebuild (main thread) | 25.6–27.3 ms decode | 3.6 ms reuse | −86% |
 | Missed vsyncs on System UI's UI thread while the shade moves | 13.9% | 10.1–11.1% | fewer |
 | UI-thread frame interval p95 | 18.9 ms | 16.7 ms | −12% |
 | Whole pipeline (`gfxinfo` janky frames, 15 pulls) | 14.48% | 14.75% | within noise (no gain) |
@@ -96,7 +97,7 @@ code is labelled with its package). Check your own phone the same way.
 Treat this as "less work", not "lag fixed". Results depend on the phone, firmware, media app,
 wallpaper and other modules. Measure with the built-in benchmark.
 
-## The seven-layer audit
+## The eight-layer audit
 Every mechanism that could plausibly cut Quick Settings work was looked at on the S23 Ultra
 (One UI 9.0, System UI 17): in the device's System UI and framework dex, with stack samples, and with
 the module's own probes. Each one is either **optimised**, **measured** (a probe, no behaviour change),
@@ -127,6 +128,19 @@ details and evidence, is in the app (Advanced) and in `core/OptimizationCatalog.
 | 7 System (root) | Low-memory protection | Status | — | — | `oom_score_adj` −800 (persistent process): nothing to improve |
 | 7 System (root) | Raising priority / cgroups | Not offered | — | — | ActivityManager already moves System UI between cpusets and would overwrite it |
 | 7 System | HWUI renderer properties | Status | — | — | `skiavk`; read at startup, wrong values can break drawing |
+| 8 Landscape | QuickStar tile image cache | **Optimises** | Subtle | None | Each custom tile image: 25.6–27.3 ms decode → 3.6 ms reuse, on every tile-grid rebuild (e.g. after a rotation) |
+| 8 Landscape | Layout caching / throttling after a rotation | Not offered | — | — | The shade must be laid out once for the new size; skipping it shows the wrong shape |
+| 8 Landscape | Pre-warming the hidden shade after a rotation | Not offered | — | — | Built and tested: Android keeps the hidden window at its old size, so the swipe still did the work |
+| 8 Landscape | Blur → static scrim during video | Not offered | — | — | The stall is on the main thread, not the GPU; blur wasn't in the samples |
+| 8 Landscape | Isolating the media card during video | Not offered | — | — | The media card was 0.5% of the stall |
+
+**Landscape and full-screen video.** The stutter when you pull the shade down in landscape, for
+example over a full-screen video, is not the video, the blur or the media card. While the shade is
+hidden, Android doesn't give it the new orientation, so System UI re-lays out the whole shade on your
+first swipe after each rotation: ~75–340 ms of frozen status bar on the S23 Ultra, and 0.5–1 s on the
+first landscape pull after System UI starts. Later pulls in the same orientation are smooth.
+ShadeSwitch removes the part that can be removed safely (decoding QuickStar custom tile images again)
+and explains the rest in Advanced → Layer 8. Details in [docs/ONEUI9-ANALYSIS.md](docs/ONEUI9-ANALYSIS.md).
 
 **Root, not Shizuku.** Every LSPosed / Vector install already has root, and Shizuku's shell identity
 can't read System UI's process files, so the Layer 7 tools use `su` only and ask before running.
@@ -185,7 +199,7 @@ scale) is kept as Advanced → Animation style → *% of system*.
 
 - **Run Quick Health Check:** pings System UI, times the round trip, confirms System UI runs
   this build with the app's current settings, and lists pass / warn / fail per layer (L1 media …
-  L7 system). Layer 6 lists Good Lock / QuickStar / Theme Park and overlays on System UI. Layer 7
+  L8 landscape). Layer 6 lists Good Lock / QuickStar / Theme Park and overlays on System UI. Layer 7
   shows System UI's AOT state (`speed-profile` vs `speed`, or `verify` if it isn't compiled) and
   low-memory protection after a root check. Copy the result to share it.
 - **This phone:** model, Android, One UI, firmware, System UI version, framework.
@@ -206,6 +220,7 @@ Any change here switches the preset label to **Custom**. Picking a preset update
 | Wave frame-rate cap | Samsung's, 60, 40, 30, 20 fps | One UI 9 colourful wave only. In-between frames replay the last recorded drawing; touch, scrolling and the panel keep the full refresh rate |
 | Panel blur radius | on / off, 0–100% in 5% steps | Scales the quick panel window blur radius from the next expansion. A radius of 0 (blur blocked, e.g. power saving) is left alone. |
 | Album-art colour cache | on / off | Reuses the extracted palette while the artwork bitmap is unchanged (weak, identity-keyed). Switching off clears the cache. |
+| QuickStar tile image cache | on / off | Reuses decoded custom tile images while the image file (device, inode, size, mtime) is unchanged. At most 16 images / 24 MB; cleared when off or on low memory. Does nothing without QuickStar tile images. |
 | Animation style | System / Fixed length 25–100% of Samsung's design / % of system 50–100% | Replaces the animator duration scale inside System UI only, for view animations (`ValueAnimator.setDurationScale`) and the Compose panel (`Settings.Global.getFloat("animator_duration_scale")` as read by System UI). The global setting is never written. 0 (animations off) stays 0 |
 | AOT compile (root) | Check / Compile (speed) / Revert | Runs `cmd package compile -m speed` (or `speed-profile` to revert) for System UI after a confirmation, then offers a System UI restart |
 | Profiling probes | on / off | Attaches the measuring hooks; removes them when off |
@@ -221,7 +236,7 @@ Any change here switches the preset label to **Custom**. Picking a preset update
   It measures System UI's UI thread, not GPU time. Use `scripts/qs-bench.sh compare` for gfxinfo.
 - **Hook Inspector:** every hook grouped by module, with its `Class.method`, status (attached /
   not on this build / failed / waiting), calls, changes and errors, plus the live blur radius,
-  colour-cache hit rate, hidden-shade relayouts per second and **who requested them**.
+  colour-cache hit rate, tile image reuse and decode time, hidden-shade relayouts per second and **who requested them**.
 - **Logs:** System UI-side module log (also mirrored to the LSPosed log) with a full viewer,
   **Copy**, **Export** (share sheet) and reset counters.
 

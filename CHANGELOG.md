@@ -1,8 +1,34 @@
 # Changelog
 
 All notable changes to this fork. Versions follow [Semantic Versioning](https://semver.org/).
-Internal `versionCode` keeps increasing across all builds (1.0.0 = 4, 1.0.1 = 5, 1.0.2 = 6, 1.1.0 = 7, 1.2.0 = 8)
+Internal `versionCode` keeps increasing across all builds (1.0.0 = 4, 1.0.1 = 5, 1.0.2 = 6, 1.1.0 = 7, 1.2.0 = 8, 1.3.0 = 9)
 so earlier test builds update in place.
+
+## 1.3.0 — 2026-12-03
+Internal `versionCode` 9. Landscape and full-screen video: what makes the pull-down stutter, the part
+that can be fixed, and an eighth audit layer that explains the rest.
+
+### Why landscape pull-downs stutter (S23 Ultra, YouTube 4K60 full screen)
+- Not the video, the blur or the media card. While the shade is hidden, Android doesn't give it the
+  new orientation; System UI re-lays out the whole shade on the first swipe after each rotation.
+  That froze the status bar ~75–340 ms per rotation, and the first landscape pull after a System UI
+  start drew its first frame after 0.35–0.65 s. Later pulls in the same orientation were smooth.
+- Media card 0.5% of the stall; RenderThread ~1/7 of the main thread's samples (CPU-bound, not GPU).
+
+### QuickStar tile image cache (`landscape` module, key `opt_tile_images`)
+- `QuickSettingSceneViewModel.openDrawableFromUri(Uri)` decoded custom tile images on the main thread
+  on every tile-grid rebuild. The Bitmap is now kept per image file (checked by device, inode, size
+  and modification time through QuickStar's provider) and reused.
+- S23 Ultra, two custom images: 25.6–27.3 ms decode → 3.6 ms reuse per image. On in every preset
+  except Stock; switch in Advanced → Layer 8. Does nothing without QuickStar tile images.
+
+### Layer 8 · Landscape & video (Advanced)
+- The tile image cache, plus researched and **not offered** items with their evidence: layout
+  caching/throttling, pre-warming the hidden shade after a rotation (built and tested: Android keeps
+  the hidden window at its old size, so the swipe still did the work), a blur → scrim swap during
+  video and isolating the media card.
+- Health check row "L8 QuickStar tile image cache"; the Hook Inspector shows reuse counts and
+  Samsung's decode time vs the reuse time.
 
 ## 1.2.0 — 2026-12-03
 Internal `versionCode` 8. Native-length Quick Settings animations, the Compose panel included, and a

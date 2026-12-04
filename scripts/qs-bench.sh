@@ -8,7 +8,7 @@
 #                                              #   ("balanced" from 1.1.0 is accepted and means silk)
 #   scripts/qs-bench.sh set blur_scale=50      # live config: enabled, opt_media_wave, legacy_step,
 #                                              #   colorful_step, opt_window_blur, blur_scale,
-#                                              #   opt_media_colors, wave_fps (0 or 20-60),
+#                                              #   opt_media_colors, opt_tile_images, wave_fps (0 or 20-60),
 #                                              #   anim_mode (system|fixed|relative), anim_duration (25-100,
 #                                              #   % of Samsung's length when fixed), anim_scale (50-100,
 #                                              #   % of the phone-wide setting when relative), verbose_logging,

@@ -10,13 +10,13 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Metadata for one item of the seven-layer audit: an optimisation, a measurement, a root tool, a
+ * Metadata for one item of the eight-layer audit: an optimisation, a measurement, a root tool, a
  * status readout, or something researched and deliberately not offered (with the reason). The
  * catalogue ({@link OptimizationCatalog}) drives the Advanced screen, search, "Reset category" and
  * the docs. Hooks themselves live in {@code hook/}; this class only describes them.
  */
 public final class OptimizationModule {
-    /** The seven layers of the audit, in display order. */
+    /** The eight layers of the audit, in display order. */
     public enum Layer {
         MEDIA("1", "Media player", "Wave animation, album art, colour extraction"),
         BLUR("2", "Blur and compositing", "Panel window blur, SurfaceFlinger"),
@@ -24,7 +24,8 @@ public final class OptimizationModule {
         VIEWS("4", "View hierarchy", "Layout passes, display lists, layers"),
         ANIMATION("5", "Animation", "View (ValueAnimator) and Compose animation timing"),
         SAMSUNG("6", "Samsung and Good Lock", "QuickStar, Theme Park, dynamic colour"),
-        SYSTEM("7", "System UI process (root)", "AOT compilation, priority, memory, HWUI");
+        SYSTEM("7", "System UI process (root)", "AOT compilation, priority, memory, HWUI"),
+        LANDSCAPE("8", "Landscape & video", "The first pull-down after a rotation, full-screen video");
 
         public final String number;
         public final String title;

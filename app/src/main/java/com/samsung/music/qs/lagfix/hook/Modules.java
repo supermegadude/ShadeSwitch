@@ -22,6 +22,7 @@ public final class Modules {
         new MediaColorsModule(module, runtime).installGuarded(loader);
         new WaveRateModule(module, runtime).installGuarded(loader);
         new AnimationModule(module, runtime).installGuarded(loader);
+        new LandscapeModule(module, runtime).installGuarded(loader);
         // Last: reuses the wave draw methods resolved above.
         new ProbeModule(module, runtime, wave).installGuarded(loader);
     }

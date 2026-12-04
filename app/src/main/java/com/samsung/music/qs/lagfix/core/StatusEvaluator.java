@@ -287,6 +287,8 @@ public final class StatusEvaluator {
                     List.of(HookTargets.BLUR_RADIUS));
             module(in, checks, "L5 Animation timing", config.animScaleActive(), config.animScaleActive(),
                     HookTargets.ANIM_HOOKS);
+            module(in, checks, "L8 QuickStar tile image cache", config.tileImagesActive(), config.tileImagesActive(),
+                    List.of(HookTargets.TILE_IMAGE_CACHE), "this build has no QuickStar tile image method; nothing to cache");
             long waveHits = 0;
             for (String id : HookTargets.WAVE_HOOKS) {
                 HookInfo hook = in.hooks.get(id);

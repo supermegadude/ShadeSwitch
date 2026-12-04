@@ -44,6 +44,7 @@ public class StatusEvaluatorTest {
         in.hooks.put(HookTargets.WAVE_RATE_SEEKBAR, attached(40));
         in.hooks.put(HookTargets.ANIM_SCALE, attached(1));
         in.hooks.put(HookTargets.ANIM_COMPOSE, attached(6));
+        in.hooks.put(HookTargets.TILE_IMAGE_CACHE, attached(0));
         return in;
     }
 
@@ -283,5 +284,16 @@ public class StatusEvaluatorTest {
         v = StatusEvaluator.evaluate(in);
         assertTrue(has(v, StatusEvaluator.Result.INFO, "L5 Animation timing: off"));
         assertTrue(has(v, StatusEvaluator.Result.INFO, "L1 Media wave frame rate: off"));
+    }
+
+    @Test
+    public void landscapeRowsReportHooks() {
+        StatusEvaluator.Input in = healthy();
+        StatusEvaluator.Verdict ok = StatusEvaluator.evaluate(in);
+        assertTrue(has(ok, StatusEvaluator.Result.PASS, "L8 QuickStar tile image cache"));
+        in.hooks.put(HookTargets.TILE_IMAGE_CACHE, new StatusEvaluator.HookInfo(Contract.STATUS_MISSING, 0, 0, ""));
+        StatusEvaluator.Verdict noQuickStar = StatusEvaluator.evaluate(in);
+        assertTrue(has(noQuickStar, StatusEvaluator.Result.INFO, "L8 QuickStar tile image cache"));
+        assertEquals(StatusEvaluator.Level.ACTIVE, noQuickStar.level);
     }
 }

@@ -35,6 +35,9 @@ public final class ModuleConfig {
     public static final String KEY_BLUR_SCALE = "blur_scale";
     // Module: media colour extraction cache
     public static final String KEY_MEDIA_COLORS = "opt_media_colors";
+    // Module: landscape & video
+    /** Reuse decoded QuickStar custom tile images while the image file is unchanged. */
+    public static final String KEY_TILE_IMAGES = "opt_tile_images";
     // Module: media wave frame rate cap (0 = every display frame, stock)
     public static final String KEY_WAVE_FPS = "wave_fps";
     // Module: System UI animation timing. anim_mode picks how; anim_duration / anim_scale are its values.
@@ -101,6 +104,7 @@ public final class ModuleConfig {
     public final boolean blur;
     public final int blurScale;
     public final boolean mediaColors;
+    public final boolean tileImages;
     public final int waveFps;
     public final int animScale;
     public final String animMode;
@@ -119,6 +123,7 @@ public final class ModuleConfig {
         blur = b.blur;
         blurScale = clamp(b.blurScale, MIN_BLUR_SCALE, MAX_BLUR_SCALE);
         mediaColors = b.mediaColors;
+        tileImages = b.tileImages;
         waveFps = b.waveFps <= 0 ? STOCK_WAVE_FPS : clamp(b.waveFps, MIN_WAVE_FPS, MAX_WAVE_FPS);
         animScale = clamp(b.animScale, MIN_ANIM_SCALE, MAX_ANIM_SCALE);
         animMode = ANIM_MODES.contains(b.animMode) ? b.animMode : ANIM_SYSTEM;
@@ -143,6 +148,7 @@ public final class ModuleConfig {
         b.blur = blur;
         b.blurScale = blurScale;
         b.mediaColors = mediaColors;
+        b.tileImages = tileImages;
         b.waveFps = waveFps;
         b.animScale = animScale;
         b.animMode = animMode;
@@ -169,6 +175,10 @@ public final class ModuleConfig {
 
     public boolean mediaColorsActive() {
         return enabled && mediaColors;
+    }
+
+    public boolean tileImagesActive() {
+        return enabled && tileImages;
     }
 
     /** The wave redraw cap is in effect. */
@@ -200,6 +210,7 @@ public final class ModuleConfig {
                 || legacyStep != other.legacyStep || colorfulStep != other.colorfulStep
                 || blurActive() != other.blurActive() || blurScale != other.blurScale
                 || mediaColorsActive() != other.mediaColorsActive()
+                || tileImagesActive() != other.tileImagesActive()
                 || waveFpsActive() != other.waveFpsActive() || waveFps != other.waveFps
                 || animScaleActive() != other.animScaleActive() || animScale != other.animScale
                 || !animMode.equals(other.animMode) || animDuration != other.animDuration;
@@ -218,6 +229,7 @@ public final class ModuleConfig {
         b.blur = bool(values.get(KEY_BLUR), b.blur);
         b.blurScale = integer(values.get(KEY_BLUR_SCALE), b.blurScale);
         b.mediaColors = bool(values.get(KEY_MEDIA_COLORS), b.mediaColors);
+        b.tileImages = bool(values.get(KEY_TILE_IMAGES), b.tileImages);
         b.waveFps = integer(values.get(KEY_WAVE_FPS), b.waveFps);
         b.animScale = integer(values.get(KEY_ANIM_SCALE), b.animScale);
         b.animDuration = integer(values.get(KEY_ANIM_DURATION), b.animDuration);
@@ -246,6 +258,7 @@ public final class ModuleConfig {
         map.put(KEY_BLUR, blur);
         map.put(KEY_BLUR_SCALE, blurScale);
         map.put(KEY_MEDIA_COLORS, mediaColors);
+        map.put(KEY_TILE_IMAGES, tileImages);
         map.put(KEY_WAVE_FPS, waveFps);
         map.put(KEY_ANIM_SCALE, animScale);
         map.put(KEY_ANIM_MODE, animMode);
@@ -285,7 +298,8 @@ public final class ModuleConfig {
         String key = text.substring(0, eq).trim();
         String value = text.substring(eq + 1).trim();
         switch (key) {
-            case KEY_ENABLED, KEY_MEDIA_WAVE, KEY_BLUR, KEY_MEDIA_COLORS, KEY_VERBOSE, KEY_PROFILING -> {
+            case KEY_ENABLED, KEY_MEDIA_WAVE, KEY_BLUR, KEY_MEDIA_COLORS, KEY_TILE_IMAGES,
+                 KEY_VERBOSE, KEY_PROFILING -> {
                 if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false")) {
                     throw new IllegalArgumentException(key + " must be true or false");
                 }
@@ -351,6 +365,7 @@ public final class ModuleConfig {
         boolean blur = false;
         int blurScale = DEFAULT_BLUR_SCALE;
         boolean mediaColors = true;
+        boolean tileImages = true;
         int waveFps = DEFAULT_WAVE_FPS;
         int animScale = DEFAULT_ANIM_SCALE;
         /** New installs get Flagship Silk: Samsung's full-length animations. */
@@ -369,6 +384,7 @@ public final class ModuleConfig {
         public Builder blur(boolean v) { blur = v; return this; }
         public Builder blurScale(int v) { blurScale = v; return this; }
         public Builder mediaColors(boolean v) { mediaColors = v; return this; }
+        public Builder tileImages(boolean v) { tileImages = v; return this; }
         public Builder waveFps(int v) { waveFps = v; return this; }
         public Builder animScale(int v) { animScale = v; return this; }
         public Builder animMode(String v) { animMode = v; return this; }
@@ -451,6 +467,7 @@ public final class ModuleConfig {
     public String toString() {
         return "enabled=" + enabled + " wave=" + mediaWave + "(" + legacyStep + "/" + colorfulStep + ")"
                 + " blur=" + blur + "(" + blurScale + "%) colors=" + mediaColors
+                + " tileImages=" + tileImages
                 + " waveFps=" + (waveFps == STOCK_WAVE_FPS ? "stock" : String.valueOf(waveFps))
                 + " anim=" + animMode + (ANIM_FIXED.equals(animMode) ? "(" + animDuration + "%)"
                         : ANIM_RELATIVE.equals(animMode) ? "(" + animScale + "% of system)" : "")

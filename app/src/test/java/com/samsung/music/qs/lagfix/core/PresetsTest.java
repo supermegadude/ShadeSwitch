@@ -140,4 +140,15 @@ public class PresetsTest {
         assertTrue(battery.waveFps < ultra.waveFps);
         assertEquals("Ultra Speed", Presets.title(Presets.SMOOTH));
     }
+
+    @Test
+    public void tileImageCacheInEveryEnabledPreset() {
+        for (Presets.Preset p : Presets.ALL) {
+            ModuleConfig c = Presets.apply(p.id, ModuleConfig.DEFAULTS);
+            boolean expected = !p.id.equals(Presets.STOCK);
+            assertEquals(p.id, expected, c.tileImagesActive());
+        }
+        ModuleConfig noCache = Presets.apply(Presets.SILK, ModuleConfig.DEFAULTS).toBuilder().tileImages(false).build();
+        assertEquals(Presets.CUSTOM, Presets.match(noCache));
+    }
 }

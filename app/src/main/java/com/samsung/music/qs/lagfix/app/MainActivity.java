@@ -107,11 +107,11 @@ public final class MainActivity extends Activity {
     private Button healthButton;
     private TextView basicDevice;
     // Advanced
-    private Switch master, waveSwitch, blurSwitch, colorsSwitch, verboseSwitch, profilingSwitch;
+    private Switch master, waveSwitch, blurSwitch, colorsSwitch, tileImagesSwitch, verboseSwitch, profilingSwitch;
     private SeekBar legacySeek, colorfulSeek, blurSeek, waveFpsSeek, animSeek, animDurationSeek;
     private Button animModeSystem, animModeFixed, animModeRelative;
     private TextView animDurationLabel;
-    private TextView legacyLabel, colorfulLabel, blurLabel, waveStatus, blurStatus, colorsStatus, advancedPreset;
+    private TextView legacyLabel, colorfulLabel, blurLabel, waveStatus, blurStatus, colorsStatus, tileImagesStatus, advancedPreset;
     private TextView waveFpsLabel, waveFpsStatus, animLabel, animStatus, systemText, customizerText;
     private Button compileButton, revertButton, checkButton;
     /** Advanced sections by layer, and each catalogue entry's view, for search and collapse. */
@@ -435,7 +435,7 @@ public final class MainActivity extends Activity {
         master.setOnCheckedChangeListener((b, on) -> edit(c -> c.enabled(on)));
         connectionNote = v.muted("");
         top.addView(connectionNote);
-        top.addView(v.muted("Grouped by the seven layers of the Quick Settings audit. Each item says what it does, its "
+        top.addView(v.muted("Grouped by the eight layers of the Quick Settings audit. Each item says what it does, its "
                 + "impact, whether you can see the change, and what was measured on a Galaxy S23 Ultra. Items marked "
                 + "Not offered were researched and left alone, with the reason."));
         EditText search = new EditText(this);
@@ -540,6 +540,12 @@ public final class MainActivity extends Activity {
                 colorsSwitch.setOnCheckedChangeListener((b, on) -> edit(c -> c.mediaColors(on)));
                 colorsStatus = v.muted("");
                 entry.addView(colorsStatus);
+            }
+            case "tile_image_cache" -> {
+                tileImagesSwitch = v.toggle(entry, "Reuse decoded tile images", null);
+                tileImagesSwitch.setOnCheckedChangeListener((b, on) -> edit(c -> c.tileImages(on)));
+                tileImagesStatus = v.muted("");
+                entry.addView(tileImagesStatus);
             }
             case "blur_radius" -> {
                 blurSwitch = v.toggle(entry, "Lighter blur", null);
@@ -792,6 +798,7 @@ public final class MainActivity extends Activity {
         waveStatus.setText(moduleStatus(report, HookTargets.WAVE_HOOKS));
         blurStatus.setText(moduleStatus(report, List.of(HookTargets.BLUR_RADIUS)) + extraLine(report, "Panel blur"));
         colorsStatus.setText(moduleStatus(report, List.of(HookTargets.MEDIA_COLOR_CACHE)) + extraLine(report, "Album-art"));
+        tileImagesStatus.setText(moduleStatus(report, List.of(HookTargets.TILE_IMAGE_CACHE)) + extraLine(report, "QuickStar tile images"));
         waveFpsStatus.setText(moduleStatus(report, HookTargets.WAVE_RATE_HOOKS) + extraLine(report, "Wave frame rate"));
         animStatus.setText(moduleStatus(report, HookTargets.ANIM_HOOKS) + extraLine(report, "Animation duration"));
         checkReadout.setText(animationReadout(report));
@@ -850,6 +857,7 @@ public final class MainActivity extends Activity {
         waveSwitch.setChecked(config.mediaWave);
         blurSwitch.setChecked(config.blur);
         colorsSwitch.setChecked(config.mediaColors);
+        tileImagesSwitch.setChecked(config.tileImages);
         verboseSwitch.setChecked(config.verbose);
         profilingSwitch.setChecked(config.profiling);
         legacySeek.setProgress(config.legacyStep - ModuleConfig.MIN_LEGACY_STEP);
@@ -864,7 +872,7 @@ public final class MainActivity extends Activity {
         }
         binding = false;
 
-        for (View control : List.of(waveSwitch, blurSwitch, colorsSwitch, legacySeek, colorfulSeek, blurSeek, waveFpsSeek, animSeek,
+        for (View control : List.of(waveSwitch, blurSwitch, colorsSwitch, tileImagesSwitch, legacySeek, colorfulSeek, blurSeek, waveFpsSeek, animSeek,
                 animDurationSeek, animModeSystem, animModeFixed, animModeRelative)) {
             control.setEnabled(config.enabled);
         }

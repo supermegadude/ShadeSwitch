@@ -2,9 +2,9 @@
 
 LSPosed module (modern **libxposed API 102**) that reduces Quick Settings lag on Samsung
 One UI. It is built from independent hook modules, each switchable live from the companion
-app: media-wave sampling, media-wave frame-rate cap, panel blur radius, album-art colour caching
-and System UI animation style (views and Compose), plus profiling probes that only measure. The app has
-Simple (animation style, six presets, animation & lag check, health check) and Advanced (the seven-layer audit as collapsible sections with search and per-layer
+app: media-wave sampling, media-wave frame-rate cap, panel blur radius, album-art colour caching,
+QuickStar tile image caching and System UI animation style (views and Compose), plus profiling probes that only measure. The app has
+Simple (animation style, six presets, animation & lag check, health check) and Advanced (the eight-layer audit as collapsible sections with search and per-layer
 reset, Layer 7 root tools, Hook Inspector, benchmark, logs) modes.
 
 Only `com.android.systemui` is hooked (`META-INF/xposed/scope.list`, `staticScope=true`).
@@ -95,9 +95,25 @@ Dress Room Advanced (hooks View drawing).
   ~21 steps; Native 1.0x ~405 ms / ~46 steps; Snappy ~305 ms; Ultra Speed (0.35) ~145 ms. Applied live
   over adb with no restart (Compose re-read through `notifyChange`), and back to 0.50 live. Global setting
   untouched. The ~25–30 ms frame at the start is Samsung composing `SecPopupDetailScene`: not offered.
+- QuickStar tile image cache (v1.3.0), two custom tile images: Samsung's open + decode 25.6–27.3 ms per
+  image on the main thread → 3.6 ms reuse, on every tile-grid rebuild (first pull after each rotation).
 Claim reduced work, not "fixes lag". Gains must be measured per device.
 
-### Seven-layer audit (v1.1.0)
+### Landscape / full-screen video (S23 Ultra, YouTube 4K60, 2026-12-03)
+The landscape stutter is **not** video, blur or the media card. The hidden shade window keeps its old
+size and configuration after a rotation; System UI applies the new one on the first touch
+(`SecQuickStatusBarHeaderView: Orientation is changed while Shade window was hidden`). Per rotation the
+status bar freezes ~75–340 ms on that swipe; the first landscape pull after a System UI start draws its
+first shade frame after 0.35–0.65 s. Later pulls in the same orientation are smooth (120 frames, 0 over
+16.7 ms). Breakdown in docs/ONEUI9-ANALYSIS.md. Tested and **not** shipped: a pre-warm that re-applies the
+hidden window's own params (`WindowManager.updateViewLayout`) right after the rotation. It forces a
+layout pass, but WM keeps a hidden window at its old size, so nothing moved off the swipe (74 / 337 ms
+with, 125 / 76 ms without). System UI's process/window configuration callbacks also don't fire while the
+shade is hidden; rotation is only visible through DisplayManager. Measuring this: a swipe that starts
+at the top centre hits the Dynamic Island module, so open the shade in portrait with
+`cmd statusbar expand-settings`, then rotate and swipe.
+
+### Eight-layer audit (v1.1.0; Layer 8 in v1.3.0)
 Every item is an entry in `core/OptimizationCatalog` (`core/OptimizationModule`: id, layer, kind,
 title, plainDescription, technicalDetails, evidence, impactRating, visualTradeoff,
 requiresRootOrShizuku, config keys, hook ids). Kinds: OPTIMIZATION, MEASUREMENT, ROOT_TOOL, STATUS,
@@ -138,6 +154,12 @@ NOT_OFFERED. The README has the full matrix. Decisions worth keeping:
   `speed` (checked). Priority / cgroup writes are not offered: ActivityManager overwrites them
   (System UI sits in cpuset `restricted`, cores 0–2, while dozing). Shizuku isn't used: every
   LSPosed install has root, and Shizuku's shell identity can't read System UI's process files.
+- **L8 landscape & video:** `LandscapeModule` caches QuickStar tile images
+  (`QuickSettingSceneViewModel.openDrawableFromUri(Uri)`): Bitmap per URI, validated by fstat of the
+  provider fd (dev/ino/size/mtime), user 0 only, LRU 16 images / 24 MB, cleared when off or on low memory,
+  new `BitmapDrawable` per call. Not offered (with evidence): layout caching/throttling, the pre-warm
+  above, a blur → scrim swap during video (RenderThread ~1/7 of main-thread samples in the stall), media
+  card isolation (0.5% of the stall).
 - Other costs seen: `SecSeekBarObserver.onChanged` ~12/s at ~0.7 ms (seek position; left alone).
   System UI makes up to ~2,200 invalidations/s under load, so never hook invalidation globally.
 
@@ -149,6 +171,7 @@ NOT_OFFERED. The README has the full matrix. Decisions worth keeping:
 | `window_blur` | `opt_window_blur`, `blur_scale` (0–100 %) | `SecPanelWindowBlurInteractor.getSemBlurInfoBuilder(int)` | radius × scale; applies from the next panel expansion |
 | `animation` | `anim_mode` (`system`/`fixed`/`relative`, default `fixed`), `anim_duration` (25–100 %, default 100), `anim_scale` (50–100 %, relative mode; 1.1.0 key) | `ValueAnimator.setDurationScale(float)` (views), `Settings.Global.getFloat(ContentResolver,String,float)` for `animator_duration_scale` (Compose) | System UI only: fixed % of Samsung's design, or % of the phone-wide scale (`core/AnimationPolicy`); 0 stays 0. A 1.1.0 config without `anim_mode` migrates to `relative` if `anim_scale` < 100, else `system` |
 | `media_colors` | `opt_media_colors` | `MediaShaderColorExtractor.extractColorsFromDrawable(Drawable)` | returns cached immutable `ExtractedColors` while the artwork bitmap (identity + generationId) is unchanged |
+| `landscape` | `opt_tile_images` | `QuickSettingSceneViewModel.openDrawableFromUri(Uri)` | returns a new `BitmapDrawable` over the cached Bitmap while the QuickStar image file is unchanged |
 | `probes` | `profiling` | `ViewRootImpl.doTraversal` / `requestLayout` (shade window only), NSSL `applyCurrentState` / `onMeasure`, shade window `onMeasure`, `SecQpBlurController.doBlur`, `QSImpl.setQsExpansion`, wave draw methods, `QSTileImpl.handleRefreshState`, `TileLifecycleManager.executeSetBindService` | timing, frame pacing, layout-request origins. Hooked only while profiling is on, unhooked after |
 | `core` | `enabled`, `verbose_logging`, `verbose_modules` (CSV) | `Instrumentation.callApplicationOnCreate` (context capture) | master switch, logging |
 
@@ -160,7 +183,8 @@ cache, animations system), **Battery Saver Smooth** (`battery`: legacy 20, 30 fp
 0.75x), **Stock / Safe Mode** (`stock`: enabled=false). `balanced` (1.1.0's default) is an alias that
 applies Silk and has no card. A 1.1.0 Balanced config (animations at system) now matches **Custom**.
 No preset promises a Bluetooth icon morph or scan deferral: the firmware has neither. `Presets.match` maps any config to a preset or **Custom**; diagnostics keys
-(verbose, profiling) never affect the match.
+(verbose, profiling) never affect the match. Since v1.3.0 every enabled preset also turns on the tile image
+cache (`opt_tile_images`, default true, so a 1.2.0 config keeps matching its preset).
 
 ## Layout
 ```
@@ -168,13 +192,13 @@ app/src/main/java/com/samsung/music/qs/lagfix/
   SamsungMusicWavesHook.java   libxposed entry (META-INF/xposed/java_init.list); keep name
   core/      pure Java, no Android imports, unit-tested: ModuleConfig, Presets, Platform, ClassContract,
              DexClassNames, ResolverCache, StepPolicy, WaveRatePolicy, AnimationPolicy,
-             OptimizationModule, OptimizationCatalog (seven-layer audit),
+             OptimizationModule, OptimizationCatalog (eight-layer audit),
              BlurPolicy, WeakKeyCache, InstanceTracker, LatencyStats, ShadeTiming, LayoutOrigins,
              LogBuffer, OneUiVersion, DeviceNames, HookTargets, StatusEvaluator, Contract
   hook/      runs inside SystemUI: HookRuntime (config, state, logs, reporter), HookModule (base:
              guarded install, resolveClass, defensive lookups), DexScanner (structural fallback),
              Modules (install order), ContextCapture,
-             MediaWaveModule, BlurModule, MediaColorsModule, WaveRateModule, AnimationModule,
+             MediaWaveModule, BlurModule, MediaColorsModule, WaveRateModule, AnimationModule, LandscapeModule,
              ProbeModule, Frames (Choreographer frame interval)
   app/       companion app: ModuleApp (XposedService binding), ConfigStore, StatusProvider,
              StatusStore, Diagnostics, RootShell (optional System UI restart), SystemTools (Layer 6/7:
@@ -203,8 +227,9 @@ scripts/verify-apks.py         APK packaging checks used by CI
 - Hook code must never throw into SystemUI: resolve everything in try/catch, hook only after the
   whole contract for a target resolves, catch inside interceptors. `module.prop` keeps
   `exceptionMode=protective` as a backstop.
-- Interceptors return `chain.proceed()`'s result. Two deliberate exceptions: the colour cache, which
-  returns a cached immutable result instead of calling Samsung's extractor, and the Compose animation
+- Interceptors return `chain.proceed()`'s result. Deliberate exceptions: the colour cache, which
+  returns a cached immutable result instead of calling Samsung's extractor, the tile image cache (a new
+  BitmapDrawable over a validated cached Bitmap), and the Compose animation
   clock, which calls `proceed()` first and replaces the float only for `animator_duration_scale`.
 - `HookModule.findDeclared` refuses ambiguous overloads: a new One UI that adds an overload shows
   as "not on this build" rather than hooking the wrong method.

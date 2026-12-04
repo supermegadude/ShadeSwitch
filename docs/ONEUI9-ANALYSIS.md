@@ -150,3 +150,34 @@ SystemUI.apk dex. Phone-wide `animator_duration_scale` 0.5.
 - The legacy view tiles (`SecQSCommonTileView`, `QSIconViewImpl`) are present as hidden 0×0
   `NoLabelTileView`s on this build; the visible tiles are Compose.
 - Bluetooth's device list and scanning run off System UI's main thread already.
+
+## Landscape pull-down during full-screen video (S23 Ultra build above, 2026-12-03)
+YouTube 4K60 full screen (muted), System UI sampled with `simpleperf record -g` and
+`dumpsys gfxinfo framestats`, swipes over ADB. Class names from the same SystemUI.apk.
+
+- **Cause.** While the shade window is hidden it keeps its old size and configuration; System UI logs
+  `SecQuickStatusBarHeaderView: Orientation is changed while Shade window was hidden` and applies the
+  new orientation on the next touch. That one relayout is the stall: per rotation the status bar
+  froze ~75–340 ms on the first swipe; on the first landscape pull after a System UI start the shade
+  drew its first frame after 351–642 ms (stock run: first 513 ms, worst 679 ms, 10 frames). Every later
+  pull in the same orientation was smooth (120 frames, none over 16.7 ms).
+- **Where the time goes** (cold window ~960 ms): the deferred configuration change on
+  `NotificationPanelView` 25% (lock-screen clock text in it 15%), Compose QS composition 28%,
+  resources/drawables 6.5%, bitmap decode 3.8%, inflation 4%, status icon groups 3.8%. Warm window
+  (328 ms): `performTraversals` 35%, `QSContainerImpl.onLayout` 9.6%, SpannableGrid measure 8.8%,
+  `SamsungStatusBarIconControllerImplExt.refreshIconGroupsInNotificationShadeWindow` 8.4%,
+  QuickStar tile image decode 7.9%. Media/wave 0.5%; blur not sampled; RenderThread had ~1/7 of the
+  main thread's samples, so the frame is late on the CPU, not the GPU. Dress Room Advanced was on the
+  stack 24% of the cold window (~4% its own code).
+- **QuickStar tile images.** `com.android.systemui.samsung.quicksetting.ui.panel.QuickSettingSceneViewModel
+  .openDrawableFromUri(Landroid/net/Uri;)Landroid/graphics/drawable/Drawable;` opens
+  `content://com.samsung.android.qstuner.imageprovider/images/<file>` (or `.fileprovider`) through the
+  current user's context and runs `BitmapFactory.decodeStream` on the main thread on every grid
+  rebuild. Two custom images (3.6 MB each decoded): 25.6–27.3 ms per image. 1.3.0 caches the Bitmap per
+  file (fstat through the provider) and reuses it in 3.6 ms.
+- **Pre-warm experiment (not shipped).** Detecting the rotation (DisplayManager; System UI's own
+  configuration callbacks don't fire while the shade is hidden) and calling
+  `WindowManager.updateViewLayout(shadeWindow, itsOwnParams)` ~0.5 s later made System UI run a layout
+  pass, but the window stayed at its old size (1080x2316 in landscape) and Samsung's postponed path
+  still ran on the swipe: status bar 74 / 337 ms with it, 125 / 76 ms without. Only showing the window
+  would deliver the new size, which isn't acceptable while a video plays.
